@@ -94,6 +94,7 @@
 
 <div class="chips">
   <button class="chip" id="reconnBtn" title="PC 주소 다시 연결">↻ 재연결</button>
+  <button class="chip" id="newChatBtn" title="PC·웹 공유 대화 기억 비우기">🧹 새 대화</button>
   <button class="chip" id="snapNowBtn">📸 현재 화면</button>
   <button class="chip" data-q="현재 시간?">🕒 현재 시간</button>
   <button class="chip" data-q="설정한 알람 전부 보여줘">⏰ 알람 목록</button>
@@ -265,10 +266,11 @@ async function refreshStatus(forceTunnel=false) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     $("auth").classList.add("hidden");
-    $("verBadge").textContent = d.version || "v14.2";
+    $("verBadge").textContent = d.version || "v15.20";
     $("sDot").className = "dot" + (d.busy ? " busy" : (!d.ollama_ok ? " off" : ""));
+    const ht = (typeof d.history_turns === "number") ? ` · 기억 ${d.history_turns}턴` : "";
     $("sText").textContent = (d.busy ? "작업 중" : (d.ollama_ok ? "대기 중" : "Ollama 꺼짐"))
-      + ` · 스킬 ${d.skills_count} · 알람 ${d.alarms_count}`;
+      + ` · 스킬 ${d.skills_count} · 알람 ${d.alarms_count}${ht}`;
   } catch (e) {
     $("sDot").className = "dot off";
     $("sText").textContent = "PC 연결 대기 중 (↻ 눌러 재시도)";
@@ -533,6 +535,23 @@ $("reconnBtn").onclick = async () => {
   $("sDot").className = "dot busy";
   $("sText").textContent = "PC 주소 다시 찾는 중...";
   await refreshStatus(true);
+};
+$("newChatBtn").onclick = async () => {
+  if (busy) return;
+  try {
+    const r = await api("/luna/reset", {method: "POST"});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) {
+      addMsg("luna", "⚠️ " + (d.error || "새 대화 초기화 실패"));
+      return;
+    }
+    chatEl.innerHTML = "";
+    logText.textContent = "PC·웹 공유 대화 기억을 비웠어요. (0턴)\n";
+    addMsg("luna", "🧹 PC 창·웹 공유 기억을 깔끔히 비웠어요! 새 대화를 시작해 주세요.");
+    refreshStatus();
+  } catch (e) {
+    addMsg("luna", "⚠️ 새 대화 요청 오류: " + e.message);
+  }
 };
 $("snapNowBtn").onclick = async () => {
   const b = addMsg("luna", "현재 PC 화면을 가져왔어요! (눌러서 크게 보기)");
