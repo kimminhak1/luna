@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>루나 웹 음성 연결 중...</title>
 <meta name="theme-color" content="#0f172a">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="루나">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
   *{box-sizing:border-box}
   body{
@@ -73,7 +79,7 @@ async function connect() {
 
     if (stay) {
       title.textContent = "연결 준비 완료";
-      desc.textContent = "아래 버튼을 눌러 루나 웹 음성을 여세요.";
+      desc.innerHTML = "이 화면에서 <b>크롬 ⋮ → 홈 화면에 추가</b>를 누르면<br>평생 고정 주소(달 아이콘)로 저장돼요!<br><br>바로 쓰시려면 아래 버튼을 누르세요.";
       actions.classList.remove("hide");
       return;
     }
