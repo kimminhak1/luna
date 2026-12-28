@@ -67,6 +67,24 @@
   .auth-card input{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:16px;text-align:center;letter-spacing:2px;margin-bottom:12px;}
   .auth-card button{width:100%;padding:12px;border:none;border-radius:10px;background:var(--accent);color:#0F172A;font-weight:700;font-size:15px;cursor:pointer;}
   .errtxt{color:#FCA5A5;font-size:12px;margin-top:8px;min-height:16px;}
+  /* Mini-App Manager Drawer */
+  #appsModal{position:fixed;inset:0;background:rgba(5,9,19,.86);z-index:70;display:flex;align-items:flex-end;justify-content:center;padding:0;}
+  #appsModal.hidden{display:none;}
+  .apps-sheet{width:100%;max-width:560px;max-height:84dvh;background:var(--panel);border:1px solid var(--line);border-bottom:0;border-radius:20px 20px 0 0;display:flex;flex-direction:column;overflow:hidden;}
+  .apps-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line);}
+  .apps-head h3{font-size:16px;font-weight:700;}
+  .apps-body{padding:12px 14px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;}
+  .app-card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;}
+  .app-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;}
+  .app-title{font-size:15px;font-weight:700;}
+  .app-desc{font-size:12px;color:var(--muted);line-height:1.4;}
+  .app-meta{font-size:11px;color:#64748B;}
+  .app-acts{display:flex;gap:6px;flex-wrap:wrap;}
+  .app-btn{flex:1;min-width:64px;border:1px solid var(--line);background:#0F172A;color:var(--text);border-radius:10px;padding:8px 10px;font-size:12px;font-weight:700;cursor:pointer;}
+  .app-btn.primary{background:var(--accent);color:#0F172A;border-color:var(--accent);}
+  .app-btn.danger{color:#FCA5A5;border-color:#7F1D1D;}
+  .app-create{background:#0B1325;border:1px dashed #334155;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;}
+  .app-create input,.app-create textarea{width:100%;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:13px;font-family:inherit;}
 </style>
 </head>
 <body>
@@ -86,6 +104,7 @@
     <div class="status-row"><span class="dot" id="sDot"></span><span id="sText">연결 확인 중...</span></div>
   </div>
   <div class="toggles">
+    <button class="pill" id="appsBtn">🧩 미니앱</button>
     <button class="pill on" id="shotBtn">📸 스샷 ON</button>
     <button class="pill on" id="ttsBtn">🔊 음성 ON</button>
     <button class="pill on" id="logBtn">CMD ON</button>
@@ -120,6 +139,28 @@
     <button class="btn btn-send" id="sendBtn">전송</button>
   </div>
 </footer>
+
+<div id="appsModal" class="hidden">
+  <div class="apps-sheet">
+    <div class="apps-head">
+      <h3>🧩 내 미니앱 관리</h3>
+      <div style="display:flex;gap:6px;">
+        <button class="pill" id="appsRefreshBtn">↻</button>
+        <button class="pill" id="appsCloseBtn">닫기</button>
+      </div>
+    </div>
+    <div class="apps-body">
+      <div id="appsList" style="display:flex;flex-direction:column;gap:10px;"></div>
+      <div class="app-create">
+        <div style="font-size:13px;font-weight:700;color:#7DD3FC;">+ 새 미니앱 만들기 (제미나이 Plus 협업)</div>
+        <input id="newAppTitle" placeholder="미니앱 이름 (예: 일일 공부 체크리스트)">
+        <textarea id="newAppPrompt" rows="2" placeholder="원하는 기능과 디자인을 짧게 적어 주세요"></textarea>
+        <button class="app-btn primary" id="newAppCreateBtn">루나에게 제작 시키기</button>
+        <div id="appsMsg" style="font-size:12px;color:#94A3B8;min-height:14px;"></div>
+      </div>
+    </div>
+  </div>
+</div>
 
 <div id="lightbox" class="hidden"><img id="lightboxImg" alt="확대 스샷"></div>
 <audio id="player" preload="auto"></audio>
@@ -627,9 +668,92 @@ if (!SR) {
 }
 
 // Init
+// === Mini-App Manager ===
+async function loadApps() {
+  const listEl = $("appsList"), msgEl = $("appsMsg");
+  listEl.textContent = "불러오는 중...";
+  try {
+    const r = await api("/luna/apps", {timeoutMs: 10000});
+    const d = await r.json();
+    if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+    const apps = d.apps || [];
+    $("appsBtn").textContent = "🧩 미니앱" + (apps.length ? " " + apps.length : "");
+    listEl.innerHTML = "";
+    if (!apps.length) {
+      const em = document.createElement("div");
+      em.className = "app-desc";
+      em.textContent = "아직 만든 미니앱이 없어요. 아래에서 바로 만들어 보세요!";
+      listEl.appendChild(em);
+      return;
+    }
+    apps.forEach(ap => {
+      const card = document.createElement("div"); card.className = "app-card";
+      const top = document.createElement("div"); top.className = "app-top";
+      const left = document.createElement("div");
+      const ttl = document.createElement("div"); ttl.className = "app-title";
+      ttl.textContent = (ap.emoji || "🧩") + " " + (ap.title || ap.slug);
+      const dsc = document.createElement("div"); dsc.className = "app-desc";
+      dsc.textContent = ap.description || "";
+      const meta = document.createElement("div"); meta.className = "app-meta";
+      meta.textContent = ap.slug + " · " + Math.round((ap.size_bytes || 0)/1024) + " KB · " + (ap.updated_at || "").slice(0,16).replace("T"," ");
+      left.appendChild(ttl); left.appendChild(dsc); left.appendChild(meta);
+      top.appendChild(left);
+      const acts = document.createElement("div"); acts.className = "app-acts";
+      const openBtn = document.createElement("button"); openBtn.className = "app-btn primary"; openBtn.textContent = "열기";
+      openBtn.onclick = () => window.open(ap.url + "#k=" + encodeURIComponent(lunaKey), "_blank", "noopener");
+      const rbBtn = document.createElement("button"); rbBtn.className = "app-btn"; rbBtn.textContent = "롤백";
+      rbBtn.onclick = async () => {
+        if (!confirm("'" + ap.title + "'을(를) 직전 백업으로 되돌릴까요?")) return;
+        const rr = await api("/luna/apps/rollback", {method:"POST", body: JSON.stringify({slug: ap.slug})});
+        const rd = await rr.json().catch(() => ({}));
+        msgEl.textContent = rd.message || rd.error || "완료";
+        loadApps();
+      };
+      const delBtn = document.createElement("button"); delBtn.className = "app-btn danger"; delBtn.textContent = "삭제";
+      delBtn.onclick = async () => {
+        if (!confirm("'" + ap.title + "' 미니앱을 삭제할까요? (HTML 백업은 보관됨)")) return;
+        const dr = await api("/luna/apps/delete", {method:"POST", body: JSON.stringify({slug: ap.slug})});
+        const dd = await dr.json().catch(() => ({}));
+        msgEl.textContent = dd.message || dd.error || "삭제됨";
+        loadApps();
+      };
+      acts.appendChild(openBtn); acts.appendChild(rbBtn); acts.appendChild(delBtn);
+      card.appendChild(top); card.appendChild(acts);
+      listEl.appendChild(card);
+    });
+  } catch (e) {
+    listEl.textContent = "목록 조회 실패: " + e.message;
+  }
+}
+$("appsBtn").onclick = () => { $("appsModal").classList.remove("hidden"); $("appsMsg").textContent = ""; loadApps(); };
+$("appsCloseBtn").onclick = () => $("appsModal").classList.add("hidden");
+$("appsRefreshBtn").onclick = () => loadApps();
+$("appsModal").onclick = e => { if (e.target === $("appsModal")) $("appsModal").classList.add("hidden"); };
+$("newAppCreateBtn").onclick = async () => {
+  const title = $("newAppTitle").value.trim();
+  const prompt = $("newAppPrompt").value.trim();
+  const msgEl = $("appsMsg"), btn = $("newAppCreateBtn");
+  if (!title || !prompt) { msgEl.textContent = "이름과 원하는 기능을 모두 입력해 주세요."; return; }
+  btn.disabled = true; btn.textContent = "제작 중... (약 1~2분)";
+  msgEl.textContent = "루나가 제미나이 Plus와 상의해 HTML을 만들고 있어요...";
+  try {
+    const r = await api("/luna/apps/create", {method:"POST", timeoutMs: 180000, body: JSON.stringify({title, prompt})});
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
+    msgEl.textContent = d.message || "제작 완료!";
+    $("newAppTitle").value = ""; $("newAppPrompt").value = "";
+    loadApps();
+  } catch (e) {
+    msgEl.textContent = "제작 실패: " + e.message;
+  } finally {
+    btn.disabled = false; btn.textContent = "루나에게 제작 시키기";
+  }
+};
+
 if (lunaKey) {
-  addMsg("luna", "안녕하세요 민학님! 루나 웹 음성 콘솔이에요.\n[🎙 말하기] 버튼으로 말로 대화하고 명령해 보세요!");
+  addMsg("luna", "안녕하세요 민학님! 루나 웹 음성 콘솔이에요.\n[🎙 말하기] 버튼으로 말로 대화하고, [🧩 미니앱]에서 미니앱을 만들고 관리해 보세요!");
   refreshStatus();
+  loadApps();
 }
 setInterval(refreshStatus, 10000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStatus(); });
