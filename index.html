@@ -704,28 +704,13 @@ async function loadApps() {
       const dsc = document.createElement("div"); dsc.className = "app-desc";
       dsc.textContent = ap.description || "";
       const meta = document.createElement("div"); meta.className = "app-meta";
-      meta.textContent = ap.slug + " · " + Math.round((ap.size_bytes || 0)/1024) + " KB · " + (ap.updated_at || "").slice(0,16).replace("T"," ");
+      const qaTag = ap.qa ? (" · 👁 자동검수 " + (ap.qa.fixed ? "보정완료" : (ap.qa.score === 0 ? "통과" : (ap.qa.score + "점")))) : "";
+      meta.textContent = ap.slug + " · " + Math.round((ap.size_bytes || 0)/1024) + " KB · " + (ap.updated_at || "").slice(0,16).replace("T"," ") + qaTag;
       left.appendChild(ttl); left.appendChild(dsc); left.appendChild(meta);
       top.appendChild(left);
       const acts = document.createElement("div"); acts.className = "app-acts";
       const openBtn = document.createElement("button"); openBtn.className = "app-btn primary"; openBtn.textContent = "열기";
       openBtn.onclick = () => window.open(ap.url + "#k=" + encodeURIComponent(lunaKey), "_blank", "noopener");
-      const qaBtn = document.createElement("button"); qaBtn.className = "app-btn"; qaBtn.textContent = "👁 검수";
-      qaBtn.onclick = async () => {
-        msgEl.textContent = "👁 '" + ap.title + "' 모바일 캡처 + 제미나이 눈 검수 중... (약 1~2분)";
-        qaBtn.disabled = true;
-        try {
-          const qr = await api("/luna/apps/verify", {method:"POST", timeoutMs: 240000, body: JSON.stringify({slug: ap.slug, auto_fix: true, max_rounds: 1})});
-          const qd = await qr.json().catch(() => ({}));
-          if (!qr.ok || !qd.ok) throw new Error(qd.error || ("HTTP " + qr.status));
-          msgEl.textContent = "✅ " + (qd.message || "검수 완료!");
-          loadApps();
-        } catch (e) {
-          msgEl.textContent = "검수 실패: " + e.message;
-        } finally {
-          qaBtn.disabled = false;
-        }
-      };
       const editBtn = document.createElement("button"); editBtn.className = "app-btn"; editBtn.textContent = "수정";
       editBtn.onclick = async () => {
         const pr = prompt("'" + ap.title + "'에서 무엇을 수정할까요?\n(기존 data.json과 백업은 안전하게 보존됩니다)");
@@ -757,7 +742,7 @@ async function loadApps() {
         msgEl.textContent = dd.message || dd.error || "삭제됨";
         loadApps();
       };
-      acts.appendChild(openBtn); acts.appendChild(qaBtn); acts.appendChild(editBtn); acts.appendChild(rbBtn); acts.appendChild(delBtn);
+      acts.appendChild(openBtn); acts.appendChild(editBtn); acts.appendChild(rbBtn); acts.appendChild(delBtn);
       card.appendChild(top); card.appendChild(acts);
       listEl.appendChild(card);
     });
