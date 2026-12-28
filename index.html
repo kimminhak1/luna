@@ -152,10 +152,19 @@
     <div class="apps-body">
       <div id="appsList" style="display:flex;flex-direction:column;gap:10px;"></div>
       <div class="app-create">
-        <div style="font-size:13px;font-weight:700;color:#7DD3FC;">+ 새 미니앱 만들기 (제미나이 Plus 협업)</div>
-        <input id="newAppTitle" placeholder="미니앱 이름 (예: 일일 공부 체크리스트)">
-        <textarea id="newAppPrompt" rows="2" placeholder="원하는 기능과 디자인을 짧게 적어 주세요"></textarea>
-        <button class="app-btn primary" id="newAppCreateBtn">루나에게 제작 시키기</button>
+        <div style="font-size:13px;font-weight:700;color:#7DD3FC;">✨ 새 미니앱 만들기 (제미나이 Plus 협업)</div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+          <span style="font-size:11px;color:#94A3B8;">빠른 예시:</span>
+          <button type="button" class="pill" data-tpl="일일 공부 체크리스트|할 일 추가/완료 체크/삭제, 진행률 바, 자동 저장, 모바일 다크 UI">☑ 체크리스트</button>
+          <button type="button" class="pill" data-tpl="25분 집중 타이머|뽀모도로 25분/5분 타이머, 시작·일시정지·초기화, 완료 횟수 저장">⏱ 집중 타이머</button>
+          <button type="button" class="pill" data-tpl="정처기 오답 노트|과목별 오답 메모 추가/검색/삭제, 암기 완료 체크, 자동 저장">📝 오답 노트</button>
+          <button type="button" class="pill" data-tpl="간단 지출 가계부|날짜·항목·금액 수입/지출 추가 및 삭제, 이번 달 합계·잔액 카드">💰 가계부</button>
+        </div>
+        <label style="font-size:12px;font-weight:700;color:#E2E8F0;margin-top:2px;">① 미니앱 이름</label>
+        <input id="newAppTitle" placeholder="예: 25분 집중 타이머, 정처기 오답 노트">
+        <label style="font-size:12px;font-weight:700;color:#E2E8F0;">② 원하는 기능 · 화면 설명</label>
+        <textarea id="newAppPrompt" rows="2" placeholder="예: 추가·완료 체크·진행률 막대, 다크 UI"></textarea>
+        <button class="app-btn primary" id="newAppCreateBtn">🚀 위 내용으로 미니앱 만들기 (약 1~2분)</button>
         <div id="appsMsg" style="font-size:12px;color:#94A3B8;min-height:14px;"></div>
       </div>
     </div>
@@ -744,6 +753,12 @@ $("appsBtn").onclick = () => { $("appsModal").classList.remove("hidden"); $("app
 $("appsCloseBtn").onclick = () => $("appsModal").classList.add("hidden");
 $("appsRefreshBtn").onclick = () => loadApps();
 $("appsModal").onclick = e => { if (e.target === $("appsModal")) $("appsModal").classList.add("hidden"); };
+document.querySelectorAll("[data-tpl]").forEach(b => b.onclick = () => {
+  const [t, p] = b.dataset.tpl.split("|");
+  $("newAppTitle").value = t;
+  $("newAppPrompt").value = p;
+  $("appsMsg").textContent = "'" + t + "' 예시를 채웠어요. 고친 뒤 아래 제작 버튼을 눌러 주세요!";
+});
 $("newAppCreateBtn").onclick = async () => {
   const title = $("newAppTitle").value.trim();
   const prompt = $("newAppPrompt").value.trim();
