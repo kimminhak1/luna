@@ -701,6 +701,21 @@ async function loadApps() {
       const acts = document.createElement("div"); acts.className = "app-acts";
       const openBtn = document.createElement("button"); openBtn.className = "app-btn primary"; openBtn.textContent = "열기";
       openBtn.onclick = () => window.open(ap.url + "#k=" + encodeURIComponent(lunaKey), "_blank", "noopener");
+      const editBtn = document.createElement("button"); editBtn.className = "app-btn"; editBtn.textContent = "수정";
+      editBtn.onclick = async () => {
+        const pr = prompt("'" + ap.title + "'에서 무엇을 수정할까요?\n(기존 data.json과 백업은 안전하게 보존됩니다)");
+        if (!pr || !pr.trim()) return;
+        msgEl.textContent = "'" + ap.title + "' 수정 중... (제미나이 Plus 협업, 약 1~2분)";
+        try {
+          const er = await api("/luna/apps/update", {method:"POST", timeoutMs: 180000, body: JSON.stringify({slug: ap.slug, title: ap.title, prompt: pr.trim()})});
+          const ed = await er.json().catch(() => ({}));
+          if (!er.ok || !ed.ok) throw new Error(ed.error || ("HTTP " + er.status));
+          msgEl.textContent = ed.message || "수정 완료!";
+          loadApps();
+        } catch (e) {
+          msgEl.textContent = "수정 실패: " + e.message;
+        }
+      };
       const rbBtn = document.createElement("button"); rbBtn.className = "app-btn"; rbBtn.textContent = "롤백";
       rbBtn.onclick = async () => {
         if (!confirm("'" + ap.title + "'을(를) 직전 백업으로 되돌릴까요?")) return;
@@ -717,7 +732,7 @@ async function loadApps() {
         msgEl.textContent = dd.message || dd.error || "삭제됨";
         loadApps();
       };
-      acts.appendChild(openBtn); acts.appendChild(rbBtn); acts.appendChild(delBtn);
+      acts.appendChild(openBtn); acts.appendChild(editBtn); acts.appendChild(rbBtn); acts.appendChild(delBtn);
       card.appendChild(top); card.appendChild(acts);
       listEl.appendChild(card);
     });
