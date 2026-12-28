@@ -194,7 +194,7 @@ let tunnelLoading = null;
 function isValidTunnelUrl(u) {
   try {
     const x = new URL(String(u || "").trim());
-    return x.protocol === "https:" && x.hostname.endsWith(".trycloudflare.com");
+    return x.protocol === "https:" && (x.hostname.endsWith(".ts.net") || x.hostname.endsWith(".trycloudflare.com"));
   } catch (_) {
     return false;
   }
