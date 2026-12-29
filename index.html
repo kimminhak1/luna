@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0F172A">
 <title>루나 음성 비서</title>
-<!-- Luna unified web console v18.40: single source D:\LocalAI\web_console\index.html.
+<!-- Luna unified web console v18.41: single source D:\LocalAI\web_console\index.html.
      Portal (github.io) discovers PC via tunnel.json; direct /luna uses same origin.
      After editing, run web_console\sync_to_github.py to update the portal copy. -->
 <link rel="manifest" href="/luna/manifest.json">
@@ -46,8 +46,13 @@
   #lightbox{position:fixed;inset:0;background:rgba(5,8,18,.94);display:flex;align-items:center;justify-content:center;padding:10px;z-index:80;cursor:zoom-out;}
   #lightbox.hidden{display:none;}
   #lightbox img{max-width:100%;max-height:100%;border-radius:8px;}
-  .msg-time{font-size:10px;color:var(--muted);text-align:right;margin-top:4px;opacity:.85;}
-  .msg.user .msg-time{color:rgba(255,255,255,.75);}
+  .msg-row{display:flex;width:100%;}
+  .msg-row.user{justify-content:flex-end;align-items:flex-end;gap:8px;}
+  .msg-row.luna{flex-direction:column;align-items:flex-start;}
+  .msg-head{display:flex;align-items:baseline;gap:6px;margin:0 0 3px 2px;}
+  .msg-head .who{font-size:12px;font-weight:700;color:var(--accent);}
+  .msg-time{font-size:11px;color:var(--muted);white-space:nowrap;}
+  .msg-row.user .msg-time{padding-bottom:2px;}
   .meta{font-size:11px;color:var(--muted);margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
   .play-btn{border:1px solid var(--line);background:#0C4A6E;color:#7DD3FC;border-radius:999px;padding:3px 9px;font-size:11px;font-weight:700;cursor:pointer;}
   .play-btn:active{background:var(--accent);color:#0F172A;}
@@ -116,7 +121,7 @@
 
 <header>
   <div>
-    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.40</span></div>
+    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.41</span></div>
     <div class="status-row"><span class="dot" id="sDot"></span><span id="sText">연결 확인 중...</span></div>
   </div>
   <div class="toggles">
@@ -251,15 +256,19 @@ function nowTimeStr() {
   return new Date().toLocaleTimeString("ko-KR", {hour: "2-digit", minute: "2-digit", hour12: false});
 }
 function stampMsg(wrap) {
-  const old = wrap.querySelector(":scope > .msg-time");
-  if (old) old.remove();
-  const t = document.createElement("div");
-  t.className = "msg-time";
+  const row = wrap.parentElement;
+  let t = row ? row.querySelector(".msg-time") : null;
+  if (!t) {
+    t = document.createElement("span");
+    t.className = "msg-time";
+    if (row) row.insertBefore(t, wrap);
+  }
   t.textContent = nowTimeStr();
-  wrap.appendChild(t);
   return t;
 }
 function addMsg(role, text, meta="") {
+  const row = document.createElement("div");
+  row.className = "msg-row " + role;
   const wrap = document.createElement("div");
   wrap.className = "msg " + role;
   wrap.textContent = text;
@@ -269,8 +278,27 @@ function addMsg(role, text, meta="") {
     md.textContent = meta;
     wrap.appendChild(md);
   }
-  stampMsg(wrap);
-  chatEl.appendChild(wrap);
+  if (role === "user") {
+    const t = document.createElement("span");
+    t.className = "msg-time";
+    t.textContent = nowTimeStr();
+    row.appendChild(t);
+    row.appendChild(wrap);
+  } else {
+    const head = document.createElement("div");
+    head.className = "msg-head";
+    const who = document.createElement("span");
+    who.className = "who";
+    who.textContent = "🌙 루나";
+    const t = document.createElement("span");
+    t.className = "msg-time";
+    t.textContent = nowTimeStr();
+    head.appendChild(who);
+    head.appendChild(t);
+    row.appendChild(head);
+    row.appendChild(wrap);
+  }
+  chatEl.appendChild(row);
   requestAnimationFrame(() => { chatEl.scrollTop = chatEl.scrollHeight; });
   return wrap;
 }
@@ -355,7 +383,7 @@ async function refreshStatus(forceTunnel=false) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     $("auth").classList.add("hidden");
-    $("verBadge").textContent = d.version || "v18.40";
+    $("verBadge").textContent = d.version || "v18.41";
     $("sDot").className = "dot" + (d.busy ? " busy" : (!d.ollama_ok ? " off" : ""));
     const ht = (typeof d.history_turns === "number") ? ` · 기억 ${d.history_turns}턴` : "";
     $("sText").textContent = (d.busy ? "작업 중" : (d.ollama_ok ? "대기 중" : "Ollama 꺼짐"))
@@ -564,7 +592,8 @@ async function sendMessage(raw, isVoice=false) {
           const md = document.createElement("div");
           md.className = "meta";
           const tl = (j.tools && j.tools.length) ? `도구: ${j.tools.join(", ")} · ` : "";
-          md.textContent = `${tl}${j.elapsed}초 · ${nowTimeStr()}`;
+          md.textContent = `${tl}${j.elapsed}초`;
+          stampMsg(pending);
           pending.appendChild(md);
           // 목소리 먼저 즉시 재생, 스샷은 뒤에서 비동기로 붙여 답장 지연 제거!
           playTts(j.answer);
