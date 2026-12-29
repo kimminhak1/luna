@@ -7,9 +7,12 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0F172A">
 <title>루나 음성 비서</title>
-<link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
-<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<!-- Luna unified web console v18.39: single source D:\LocalAI\web_console\index.html.
+     Portal (github.io) discovers PC via tunnel.json; direct /luna uses same origin.
+     After editing, run web_console\sync_to_github.py to update the portal copy. -->
+<link rel="manifest" href="/luna/manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="/luna/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/luna/apple-touch-icon.png">
 <meta name="theme-color" content="#0b1220">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -102,7 +105,7 @@
 <div id="auth">
   <div class="auth-card">
     <h2>🌙 루나 음성 비서</h2>
-    <p>고정 주소(kimminhak1.github.io/luna/)에 전용 접속 키를<br>한 번만 입력하면 이 기기에서 평생 기억해요.</p>
+    <p>전용 접속 키를 한 번만 입력하면<br>이 기기에서 기억해요.</p>
     <input id="keyInput" type="password" placeholder="접속 키 입력" autocomplete="off">
     <button id="keyBtn">접속하기</button>
     <div id="keyErr" class="errtxt"></div>
@@ -111,7 +114,7 @@
 
 <header>
   <div>
-    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v14.2</span></div>
+    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.39</span></div>
     <div class="status-row"><span class="dot" id="sDot"></span><span id="sText">연결 확인 중...</span></div>
   </div>
   <div class="toggles">
@@ -257,6 +260,7 @@ function addMsg(role, text, meta="") {
   return wrap;
 }
 
+const IS_PORTAL = location.hostname.endsWith(".github.io");
 let apiBase = "";
 let tunnelLoading = null;
 
@@ -270,6 +274,7 @@ function isValidTunnelUrl(u) {
 }
 
 async function loadTunnelUrl(force=false) {
+  if (!IS_PORTAL) return "";  // direct /luna: same origin, no tunnel discovery
   if (apiBase && !force) return apiBase;
   if (tunnelLoading) return tunnelLoading;
   tunnelLoading = (async () => {
@@ -335,7 +340,7 @@ async function refreshStatus(forceTunnel=false) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     $("auth").classList.add("hidden");
-    $("verBadge").textContent = d.version || "v15.20";
+    $("verBadge").textContent = d.version || "v18.39";
     $("sDot").className = "dot" + (d.busy ? " busy" : (!d.ollama_ok ? " off" : ""));
     const ht = (typeof d.history_turns === "number") ? ` · 기억 ${d.history_turns}턴` : "";
     $("sText").textContent = (d.busy ? "작업 중" : (d.ollama_ok ? "대기 중" : "Ollama 꺼짐"))
@@ -600,6 +605,7 @@ $("shotBtn").onclick = () => {
   $("shotBtn").classList.toggle("on", shotOn);
   $("shotBtn").textContent = shotOn ? "📸 스샷 ON" : "📸 스샷 OFF";
 };
+if (!IS_PORTAL) $("reconnBtn").style.display = "none";
 $("reconnBtn").onclick = async () => {
   $("sDot").className = "dot busy";
   $("sText").textContent = "PC 주소 다시 찾는 중...";
