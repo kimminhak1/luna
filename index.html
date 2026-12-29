@@ -185,6 +185,14 @@
 <div id="lightbox" class="hidden"><img id="lightboxImg" alt="확대 스샷"></div>
 <audio id="player" preload="auto"></audio>
 
+<div id="maToast" aria-live="polite">
+  <div class="mt-body">
+    <div class="mt-head" id="maToastHead">🧩 미니앱 알림</div>
+    <div class="mt-text" id="maToastText"></div>
+  </div>
+  <button class="mt-open" id="maToastOpen" style="display:none;">열기</button>
+  <button class="mt-close" id="maToastClose" aria-label="닫기">×</button>
+</div>
 <script>
 const STORAGE_KEY = "luna_web_key_v1";
 const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
@@ -752,7 +760,8 @@ function showMiniappNotify(head, body, url, ok = true) {
     }
   } catch (e) {}
 }
-$("maToastClose").onclick = () => $("maToast").classList.remove("show");
+const _maToastClose = $("maToastClose");
+if (_maToastClose) _maToastClose.onclick = () => $("maToast").classList.remove("show");
 async function pollAppsSilent() {
   if (!lunaKey || document.hidden) return;
   try {
@@ -903,13 +912,5 @@ setInterval(refreshStatus, 10000);
 setInterval(pollAppsSilent, 15000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshStatus(); pollAppsSilent(); } });
 </script>
-<div id="maToast" aria-live="polite">
-  <div class="mt-body">
-    <div class="mt-head" id="maToastHead">🧩 미니앱 알림</div>
-    <div class="mt-text" id="maToastText"></div>
-  </div>
-  <button class="mt-open" id="maToastOpen" style="display:none;">열기</button>
-  <button class="mt-close" id="maToastClose" aria-label="닫기">×</button>
-</div>
 </body>
 </html>
