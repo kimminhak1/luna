@@ -85,6 +85,17 @@
   .app-btn.danger{color:#FCA5A5;border-color:#7F1D1D;}
   .app-create{background:#0B1325;border:1px dashed #334155;border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;}
   .app-create input,.app-create textarea{width:100%;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:9px 11px;font-size:13px;font-family:inherit;}
+
+/* ★ v18.37: Mini-App Completion/Update Toast */
+#maToast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(16px);width:min(92vw,440px);background:#0F172A;border:1.5px solid #38BDF8;border-radius:14px;padding:12px 14px;box-shadow:0 12px 32px rgba(0,0,0,.55);z-index:120;display:flex;align-items:center;gap:10px;opacity:0;pointer-events:none;transition:opacity .22s ease,transform .22s ease;}
+#maToast.show{opacity:1;pointer-events:auto;transform:translateX(-50%) translateY(0);}
+#maToast.err{border-color:#F87171;}
+#maToast .mt-body{flex:1;min-width:0;}
+#maToast .mt-head{font-size:13px;font-weight:700;color:#7DD3FC;margin-bottom:2px;}
+#maToast.err .mt-head{color:#FCA5A5;}
+#maToast .mt-text{font-size:12px;color:#E2E8F0;line-height:1.35;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;}
+#maToast .mt-open{padding:7px 12px;border:0;border-radius:9px;background:#38BDF8;color:#0F172A;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap;}
+#maToast .mt-close{padding:4px 7px;border:0;background:transparent;color:#94A3B8;font-size:16px;cursor:pointer;}
 </style>
 </head>
 <body>
@@ -678,6 +689,101 @@ if (!SR) {
 
 // Init
 // === Mini-App Manager ===
+// ★ v18.37: Mini-App Completion/Update Notifications (Toast + Chime + Browser Notification + Poll)
+let _maKnownTs = null;
+let _maToastTimer = null;
+function reqNotifPerm() {
+  try {
+    if ("Notification" in window && Notification.permission === "default") {
+      Notification.requestPermission().catch(() => {});
+    }
+  } catch (e) {}
+}
+function playMaChime(ok) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const ctx = new AC();
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(ok ? 660 : 320, ctx.currentTime);
+    if (ok) o.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.11);
+    g.gain.setValueAtTime(0.08, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(); o.stop(ctx.currentTime + 0.26);
+  } catch (e) {}
+}
+function showMiniappNotify(head, body, url, ok = true) {
+  const el = $("maToast");
+  if (el) {
+    $("maToastHead").textContent = head;
+    $("maToastText").textContent = body || "";
+    el.classList.toggle("err", !ok);
+    const openBtn = $("maToastOpen");
+    if (ok && url) {
+      openBtn.style.display = "";
+      openBtn.onclick = () => {
+        const sep = url.includes("#k=") ? "" : ("#k=" + encodeURIComponent(lunaKey));
+        window.open(url + sep, "_blank", "noopener");
+        el.classList.remove("show");
+      };
+    } else {
+      openBtn.style.display = "none";
+      openBtn.onclick = null;
+    }
+    el.classList.add("show");
+    clearTimeout(_maToastTimer);
+    _maToastTimer = setTimeout(() => el.classList.remove("show"), 8000);
+  }
+  playMaChime(ok);
+  try {
+    if ("Notification" in window && Notification.permission === "granted") {
+      const n = new Notification(head, { body: body || "" });
+      if (ok && url) {
+        n.onclick = () => {
+          window.focus();
+          const sep = url.includes("#k=") ? "" : ("#k=" + encodeURIComponent(lunaKey));
+          window.open(url + sep, "_blank", "noopener");
+          n.close();
+        };
+      }
+    }
+  } catch (e) {}
+}
+$("maToastClose").onclick = () => $("maToast").classList.remove("show");
+async function pollAppsSilent() {
+  if (!lunaKey || document.hidden) return;
+  try {
+    const r = await api("/luna/apps", {timeoutMs: 8000});
+    const d = await r.json();
+    if (!r.ok || !d.ok) return;
+    const apps = d.apps || [];
+    if (_maKnownTs === null) { _maKnownTs = {}; }
+    apps.forEach(a => { _maKnownTs[a.slug] = a.updated_at || a.created_at || ""; });
+    $("appsBtn").textContent = "🧩 미니앱" + (apps.length ? " " + apps.length : "");
+    const nextMap = {};
+    let changed = null;
+    for (const ap of apps) {
+      const ts = ap.updated_at || ap.created_at || "";
+      nextMap[ap.slug] = ts;
+      if (_maKnownTs !== null) {
+        if (!(ap.slug in _maKnownTs)) changed = { type: "create", ap };
+        else if (_maKnownTs[ap.slug] !== ts) changed = { type: "update", ap };
+      }
+    }
+    _maKnownTs = nextMap;
+    if (changed) {
+      const ap = changed.ap;
+      const head = changed.type === "create" ? "🧩 미니앱 제작 완료" : "🧩 미니앱 수정 완료";
+      const qa = ap.qa && ap.qa.feedback ? (" · " + ap.qa.feedback) : "";
+      showMiniappNotify(head, "'" + (ap.title || ap.slug) + "'" + qa, ap.url || "", true);
+      if (!$("appsModal").classList.contains("hidden")) loadApps();
+    }
+  } catch (e) {}
+}
+
 async function loadApps() {
   const listEl = $("appsList"), msgEl = $("appsMsg");
   listEl.textContent = "불러오는 중...";
@@ -721,9 +827,12 @@ async function loadApps() {
           const ed = await er.json().catch(() => ({}));
           if (!er.ok || !ed.ok) throw new Error(ed.error || ("HTTP " + er.status));
           msgEl.textContent = ed.message || "수정 완료!";
-          loadApps();
+          if (_maKnownTs) _maKnownTs[ap.slug] = new Date().toISOString();
+          showMiniappNotify("🧩 미니앱 수정 완료", "'" + ap.title + "' 수정이 끝났어요!", ed.url || ap.url || "", true);
+          await loadApps();
         } catch (e) {
           msgEl.textContent = "수정 실패: " + e.message;
+          showMiniappNotify("⚠️ 미니앱 수정 실패", "'" + ap.title + "' · " + e.message, "", false);
         }
       };
       const rbBtn = document.createElement("button"); rbBtn.className = "app-btn"; rbBtn.textContent = "롤백";
@@ -750,7 +859,7 @@ async function loadApps() {
     listEl.textContent = "목록 조회 실패: " + e.message;
   }
 }
-$("appsBtn").onclick = () => { $("appsModal").classList.remove("hidden"); $("appsMsg").textContent = ""; loadApps(); };
+$("appsBtn").onclick = () => { reqNotifPerm(); $("appsModal").classList.remove("hidden"); $("appsMsg").textContent = ""; loadApps(); };
 $("appsCloseBtn").onclick = () => $("appsModal").classList.add("hidden");
 $("appsRefreshBtn").onclick = () => loadApps();
 $("appsModal").onclick = e => { if (e.target === $("appsModal")) $("appsModal").classList.add("hidden"); };
@@ -765,6 +874,7 @@ $("newAppCreateBtn").onclick = async () => {
   const prompt = $("newAppPrompt").value.trim();
   const msgEl = $("appsMsg"), btn = $("newAppCreateBtn");
   if (!title || !prompt) { msgEl.textContent = "이름과 원하는 기능을 모두 입력해 주세요."; return; }
+  reqNotifPerm();
   btn.disabled = true; btn.textContent = "제작 중... (약 1~2분)";
   msgEl.textContent = "루나가 제미나이 Plus와 상의해 HTML을 만들고 있어요...";
   try {
@@ -772,10 +882,13 @@ $("newAppCreateBtn").onclick = async () => {
     const d = await r.json().catch(() => ({}));
     if (!r.ok || !d.ok) throw new Error(d.error || ("HTTP " + r.status));
     msgEl.textContent = d.message || "제작 완료!";
+    if (_maKnownTs && d.slug) _maKnownTs[d.slug] = new Date().toISOString();
+    showMiniappNotify("🧩 미니앱 제작 완료", "'" + (d.title || title) + "' 완성됐어요!", d.url || "", true);
     $("newAppTitle").value = ""; $("newAppPrompt").value = "";
-    loadApps();
+    await loadApps();
   } catch (e) {
     msgEl.textContent = "제작 실패: " + e.message;
+    showMiniappNotify("⚠️ 미니앱 제작 실패", "'" + title + "' · " + e.message, "", false);
   } finally {
     btn.disabled = false; btn.textContent = "루나에게 제작 시키기";
   }
@@ -787,7 +900,16 @@ if (lunaKey) {
   loadApps();
 }
 setInterval(refreshStatus, 10000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshStatus(); });
+setInterval(pollAppsSilent, 15000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshStatus(); pollAppsSilent(); } });
 </script>
+<div id="maToast" aria-live="polite">
+  <div class="mt-body">
+    <div class="mt-head" id="maToastHead">🧩 미니앱 알림</div>
+    <div class="mt-text" id="maToastText"></div>
+  </div>
+  <button class="mt-open" id="maToastOpen" style="display:none;">열기</button>
+  <button class="mt-close" id="maToastClose" aria-label="닫기">×</button>
+</div>
 </body>
 </html>
