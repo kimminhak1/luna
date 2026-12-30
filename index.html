@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0F172A">
 <title>루나 음성 비서</title>
-<!-- Luna unified web console v18.93: single source D:\LocalAI\web_console\index.html.
+<!-- Luna unified web console v18.94: single source D:\LocalAI\web_console\index.html.
      Portal (github.io) discovers PC via tunnel.json; direct /luna uses same origin.
      After editing, run web_console\sync_to_github.py to update the portal copy. -->
 <link rel="manifest" href="/luna/manifest.json">
@@ -61,13 +61,14 @@
   .log-head{display:flex;justify-content:space-between;align-items:center;padding:5px 12px;font-size:11px;color:var(--accent);background:#0B1325;border-bottom:1px solid #1E293B;}
   #logtext{flex:1;overflow-y:auto;padding:8px 12px;font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#94A3B8;white-space:pre-wrap;word-break:break-all;}
   footer{background:var(--panel);border-top:1px solid var(--line);padding:10px 10px calc(10px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;flex-shrink:0;}
-  .input-row{display:flex;gap:8px;align-items:flex-end;}
-  textarea{flex:1;resize:none;min-height:42px;max-height:110px;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15px;font-family:inherit;outline:none;}
+  .input-row{display:flex;gap:8px;align-items:flex-end;min-width:0;}
+  textarea{flex:1;min-width:0;resize:none;min-height:42px;max-height:110px;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15px;font-family:inherit;outline:none;}
   textarea:focus{border-color:var(--accent);}
-  .btn{border:none;border-radius:12px;height:42px;padding:0 14px;font-size:14px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;}
+  .btn{border:none;border-radius:12px;height:42px;padding:0 14px;font-size:14px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;flex-shrink:0;white-space:nowrap;}
   .btn-mic{background:#1D4ED8;color:#fff;min-width:82px;}
   .btn-mic.rec{background:var(--err);animation:pulse .9s infinite;}
   .btn-send{background:var(--accent);color:#0F172A;min-width:64px;}
+  @media (max-width:480px){.btn-mic{min-width:56px;padding:0 8px;}.btn-send{min-width:58px;padding:0 10px;}.input-row{gap:6px;}}
   .btn:disabled{opacity:.45;cursor:not-allowed;}
   #auth{position:fixed;inset:0;background:rgba(9,15,30,.96);display:flex;align-items:center;justify-content:center;padding:20px;z-index:50;}
   #auth.hidden{display:none;}
@@ -121,7 +122,7 @@
 
 <header>
   <div>
-    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.93</span></div>
+    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.94</span></div>
     <div class="status-row"><span class="dot" id="sDot"></span><span id="sText">연결 확인 중...</span></div>
   </div>
   <div class="toggles">
@@ -159,8 +160,8 @@
 <footer>
   <div class="input-row">
     <button class="btn btn-mic" id="micBtn">🎙 말하기</button>
-    <textarea id="msgInput" rows="1" placeholder="말하거나 입력하세요..."></textarea>
-    <button class="btn btn-send" id="sendBtn">전송</button>
+    <textarea id="msgInput" rows="1" enterkeyhint="send" autocomplete="off" placeholder="말하거나 입력하세요… (엔터=전송)"></textarea>
+    <button type="button" class="btn btn-send" id="sendBtn" aria-label="전송">전송</button>
   </div>
 </footer>
 
@@ -386,7 +387,7 @@ async function refreshStatus(forceTunnel=false) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     $("auth").classList.add("hidden");
-    $("verBadge").textContent = d.version || "v18.93";
+    $("verBadge").textContent = d.version || "v18.94";
     $("sDot").className = "dot" + (d.busy ? " busy" : (!d.ollama_ok ? " off" : ""));
     const ht = (typeof d.history_turns === "number") ? ` · 기억 ${d.history_turns}턴` : "";
     $("sText").textContent = (d.busy ? "작업 중" : (d.ollama_ok ? "대기 중" : "Ollama 꺼짐"))
@@ -696,9 +697,26 @@ $("logBtn").onclick = () => {
   $("logbox").classList.toggle("hidden", !logOn);
 };
 $("clearLog").onclick = () => { logText.textContent = "지워짐."; };
-sendBtn.onclick = () => sendMessage();
+sendBtn.onclick = () => { sendMessage(); msgInput.focus(); };
+// Enter = send, Shift+Enter = newline. Never send while Korean IME is
+// composing (the Enter that confirms the last syllable must not send).
+let _imeComposing = false, _shiftDown = false;
+msgInput.addEventListener("compositionstart", () => { _imeComposing = true; });
+msgInput.addEventListener("compositionend", () => { _imeComposing = false; });
 msgInput.addEventListener("keydown", e => {
+  if (e.key === "Shift") _shiftDown = true;
+  if (_imeComposing || e.isComposing || e.keyCode === 229) return;
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+});
+msgInput.addEventListener("keyup", e => { if (e.key === "Shift") _shiftDown = false; });
+// Mobile keyboards (Android/Samsung) may not deliver a usable Enter keydown;
+// they do deliver beforeinput insertLineBreak. Treat that as send too.
+msgInput.addEventListener("beforeinput", e => {
+  if ((e.inputType === "insertLineBreak" || e.inputType === "insertParagraph")
+      && !_imeComposing && !_shiftDown) {
+    e.preventDefault();
+    if (msgInput.value.trim()) sendMessage();
+  }
 });
 msgInput.addEventListener("input", () => {
   msgInput.style.height = "42px";
