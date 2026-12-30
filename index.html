@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0F172A">
 <title>루나 음성 비서</title>
-<!-- Luna unified web console v18.91: single source D:\LocalAI\web_console\index.html.
+<!-- Luna unified web console v18.93: single source D:\LocalAI\web_console\index.html.
      Portal (github.io) discovers PC via tunnel.json; direct /luna uses same origin.
      After editing, run web_console\sync_to_github.py to update the portal copy. -->
 <link rel="manifest" href="/luna/manifest.json">
@@ -121,7 +121,7 @@
 
 <header>
   <div>
-    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.91</span></div>
+    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.93</span></div>
     <div class="status-row"><span class="dot" id="sDot"></span><span id="sText">연결 확인 중...</span></div>
   </div>
   <div class="toggles">
@@ -136,6 +136,9 @@
   <button class="chip" id="reconnBtn" title="PC 주소 다시 연결">↻ 재연결</button>
   <button class="chip" id="newChatBtn" title="PC·웹 공유 대화 기억 비우기">🧹 새 대화</button>
   <button class="chip" id="snapNowBtn">📸 현재 화면</button>
+  <button class="chip" id="installBtn" style="display:none;">📱 앱 설치</button>
+  <button class="chip" id="pushBtn">🔔 푸시 켜기</button>
+  <button class="chip" id="convoBtn">🗣 연속대화 OFF</button>
   <button class="chip" data-q="현재 시간?">🕒 현재 시간</button>
   <button class="chip" data-q="설정한 알람 전부 보여줘">⏰ 알람 목록</button>
   <button class="chip" data-q="soop 사이트에서 안녕수야 시청자수 몇명?">📺 SOOP 조회</button>
@@ -383,7 +386,7 @@ async function refreshStatus(forceTunnel=false) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     $("auth").classList.add("hidden");
-    $("verBadge").textContent = d.version || "v18.91";
+    $("verBadge").textContent = d.version || "v18.93";
     $("sDot").className = "dot" + (d.busy ? " busy" : (!d.ollama_ok ? " off" : ""));
     const ht = (typeof d.history_turns === "number") ? ` · 기억 ${d.history_turns}턴` : "";
     $("sText").textContent = (d.busy ? "작업 중" : (d.ollama_ok ? "대기 중" : "Ollama 꺼짐"))
@@ -422,7 +425,7 @@ async function playTts(text, force=false) {
       src.buffer = decoded;
       src.connect(audioCtx.destination);
       currentSource = src;
-      src.onended = () => { if (currentSource === src) currentSource = null; };
+      src.onended = () => { if (currentSource === src) currentSource = null; if (window._lunaTtsEnd) window._lunaTtsEnd(); };
       src.start(0);
       logText.textContent += `[음성] 루나 목소리 자동 재생 (${Math.round(arr.byteLength/1024)}KB)\n`;
       logText.scrollTop = logText.scrollHeight;
@@ -435,7 +438,7 @@ async function playTts(text, force=false) {
     player.src = url;
     player.volume = 1.0;
     await player.play();
-    player.onended = () => URL.revokeObjectURL(url);
+    player.onended = () => { URL.revokeObjectURL(url); if (window._lunaTtsEnd) window._lunaTtsEnd(); };
   } catch (e) {
     logText.textContent += `[음성 오류] ${e.message}\n`;
     logText.scrollTop = logText.scrollHeight;
@@ -711,6 +714,7 @@ if (!SR) {
 } else {
   micBtn.onclick = () => {
     if (busy) return;
+    try { if (currentSource) { currentSource.stop(); currentSource = null; } player.pause(); speechSynthesis.cancel(); } catch (_) {}
     if (recording && rec) { rec.stop(); return; }
     // 오디오 자동재생 잠금 해제 (무음 WAV 실제 재생)
     unlockAudio();
@@ -951,6 +955,115 @@ $("newAppCreateBtn").onclick = async () => {
     showMiniappNotify("⚠️ 미니앱 제작 실패", "'" + title + "' · " + e.message, "", false);
   } finally {
     btn.disabled = false; btn.textContent = "루나에게 제작 시키기";
+  }
+};
+
+
+// === v18.93 PWA: install prompt, service worker, web push, continuous voice ===
+let deferredInstall = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  deferredInstall = e;
+  const b = $("installBtn"); if (b) b.style.display = "";
+});
+if (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) {
+  const b = $("installBtn"); if (b) b.style.display = "none";
+}
+$("installBtn").onclick = async () => {
+  if (!deferredInstall) {
+    addMsg("luna", "설치 버튼이 아직 준비 안 됐어요. 크롬 메뉴(⋮) → '앱 설치' 또는 '홈 화면에 추가'를 눌러 주세요.");
+    return;
+  }
+  deferredInstall.prompt();
+  try { await deferredInstall.userChoice; } catch (_) {}
+  deferredInstall = null;
+  $("installBtn").style.display = "none";
+};
+
+let swReg = null;
+async function registerSw() {
+  if (!("serviceWorker" in navigator)) return null;
+  if (swReg) return swReg;
+  swReg = await navigator.serviceWorker.register("/luna/sw.js", {scope: "/luna/"});
+  return swReg;
+}
+registerSw().catch(() => {});
+
+function urlB64ToUint8Array(b64) {
+  const pad = "=".repeat((4 - b64.length % 4) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+async function refreshPushBtn() {
+  const b = $("pushBtn"); if (!b) return;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+    b.textContent = "🔔 푸시 불가"; b.disabled = true; return;
+  }
+  if (!IS_PORTAL) { b.textContent = "🔔 푸시(포털에서 켜기)"; return; }
+  try {
+    const reg = await registerSw();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    b.textContent = sub ? "🔔 푸시 ON · 테스트" : "🔔 푸시 켜기";
+    b.classList.toggle("on", Boolean(sub));
+  } catch (_) { b.textContent = "🔔 푸시 켜기"; }
+}
+$("pushBtn").onclick = async () => {
+  if (!IS_PORTAL) {
+    addMsg("luna", "푸시는 포털 주소(github.io/luna)에서 켜야 해요. 터널 주소는 바뀔 수 있어 구독이 끊기거든요.");
+    return;
+  }
+  try {
+    const reg = await registerSw();
+    if (!reg) throw new Error("서비스워커를 쓸 수 없어요.");
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") throw new Error("알림 권한이 거부됐어요. 브라우저 설정에서 허용해 주세요.");
+      const kr = await api("/luna/push/vapid-public");
+      const kd = await kr.json();
+      if (!kr.ok || !kd.ok) throw new Error(kd.error || "VAPID 키 조회 실패");
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlB64ToUint8Array(kd.public_key),
+      });
+      const sr = await api("/luna/push/subscribe", {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({origin: location.origin, subscription: sub.toJSON()}),
+      });
+      const sd = await sr.json();
+      if (!sr.ok || !sd.ok) throw new Error(sd.error || "구독 저장 실패");
+      addMsg("luna", "🔔 푸시 켰어요! 앱을 닫아도 알람·긴 작업 완료 알림이 와요. 테스트 푸시를 보낼게요.");
+    }
+    const tr = await api("/luna/push/test", {method: "POST"});
+    const td = await tr.json();
+    addMsg("luna", td.ok ? `테스트 푸시 발송: 성공 ${td.sent} · 실패 ${td.failed}` : "테스트 푸시 실패: " + (td.error || ""));
+  } catch (e) {
+    addMsg("luna", "⚠️ 푸시 설정 오류: " + e.message);
+  }
+  refreshPushBtn();
+};
+refreshPushBtn();
+
+// Continuous voice conversation: listen -> answer -> TTS end -> listen again.
+// SR never runs during TTS (echo-loop guard); mic tap during TTS = barge-in.
+let convoOn = false;
+function convoListen(delayMs) {
+  if (!convoOn) return;
+  setTimeout(() => {
+    if (convoOn && !busy && !recording) micBtn.click();
+  }, delayMs || 500);
+}
+window._lunaTtsEnd = () => convoListen(500);
+$("convoBtn").onclick = () => {
+  convoOn = !convoOn;
+  $("convoBtn").textContent = convoOn ? "🗣 연속대화 ON" : "🗣 연속대화 OFF";
+  $("convoBtn").classList.toggle("on", convoOn);
+  if (convoOn) {
+    unlockAudio();
+    addMsg("luna", "🗣 연속대화 모드예요. 말씀이 끝나면 제가 답하고, 답이 끝나면 다시 들을게요. 끄려면 버튼을 다시 눌러 주세요.");
+    convoListen(300);
+  } else if (recording && rec) {
+    try { rec.stop(); } catch (_) {}
   }
 };
 
