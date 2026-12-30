@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0F172A">
 <title>루나 음성 비서</title>
-<!-- Luna unified web console v18.41: single source D:\LocalAI\web_console\index.html.
+<!-- Luna unified web console v18.91: single source D:\LocalAI\web_console\index.html.
      Portal (github.io) discovers PC via tunnel.json; direct /luna uses same origin.
      After editing, run web_console\sync_to_github.py to update the portal copy. -->
 <link rel="manifest" href="/luna/manifest.json">
@@ -121,7 +121,7 @@
 
 <header>
   <div>
-    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.41</span></div>
+    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.91</span></div>
     <div class="status-row"><span class="dot" id="sDot"></span><span id="sText">연결 확인 중...</span></div>
   </div>
   <div class="toggles">
@@ -383,7 +383,7 @@ async function refreshStatus(forceTunnel=false) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     $("auth").classList.add("hidden");
-    $("verBadge").textContent = d.version || "v18.41";
+    $("verBadge").textContent = d.version || "v18.91";
     $("sDot").className = "dot" + (d.busy ? " busy" : (!d.ollama_ok ? " off" : ""));
     const ht = (typeof d.history_turns === "number") ? ` · 기억 ${d.history_turns}턴` : "";
     $("sText").textContent = (d.busy ? "작업 중" : (d.ollama_ok ? "대기 중" : "Ollama 꺼짐"))
