@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0F172A">
 <title>루나 음성 비서</title>
-<!-- Luna unified web console v18.92: single source D:\LocalAI\web_console\index.html.
+<!-- Luna unified web console v18.96: single source D:\LocalAI\web_console\index.html.
      Portal (github.io) discovers PC via tunnel.json; direct /luna uses same origin.
      After editing, run web_console\sync_to_github.py to update the portal copy. -->
 <link rel="manifest" href="/luna/manifest.json">
@@ -121,7 +121,7 @@
 
 <header>
   <div>
-    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.92</span></div>
+    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.96</span></div>
     <div class="status-row"><span class="dot" id="sDot"></span><span id="sText">연결 확인 중...</span></div>
   </div>
   <div class="toggles">
@@ -255,6 +255,39 @@ lunaKey = localStorage.getItem(STORAGE_KEY) || "";
 function nowTimeStr() {
   return new Date().toLocaleTimeString("ko-KR", {hour: "2-digit", minute: "2-digit", hour12: false});
 }
+// 대화 히스토리 영속화: 창을 내렸다 올리거나 새로고침해도 대화가 사라지지 않게
+const HISTORY_KEY = "luna_web_chat_history_v1";
+const ACTIVE_JOB_KEY = "luna_web_active_job_v1";
+const HISTORY_MAX = 100;
+let chatHistory = [];
+try { chatHistory = JSON.parse(localStorage.getItem(HISTORY_KEY) || "[]"); if (!Array.isArray(chatHistory)) chatHistory = []; } catch (_) { chatHistory = []; }
+function maskSecrets(t) {
+  let out = String(t || "");
+  if (lunaKey) out = out.split(lunaKey).join("***");
+  out = out.replace(/(api[_-]?key|비밀번호|password|passwd|token|토큰)(\s*[:=]\s*)\S+/gi, "$1$2***");
+  return out;
+}
+function saveChatHistory() {
+  chatHistory = chatHistory.slice(-HISTORY_MAX);
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      localStorage.setItem(HISTORY_KEY, JSON.stringify(chatHistory));
+      return;
+    } catch (_) {
+      // QuotaExceeded: 오래된 항목부터 잘라 재시도 (job_id는 별도 키라 안 날아감)
+      if (chatHistory.length <= 5) return;
+      chatHistory = chatHistory.slice(Math.ceil(chatHistory.length / 2));
+    }
+  }
+}
+function clearChatHistory() {
+  chatHistory = [];
+  try { localStorage.removeItem(HISTORY_KEY); localStorage.removeItem(ACTIVE_JOB_KEY); } catch (_) {}
+}
+function updateSavedMsg(id, text, meta) {
+  const it = chatHistory.find(x => x.id === id);
+  if (it) { it.text = maskSecrets(text).slice(0, 8000); if (meta !== undefined) it.meta = meta || ""; it.time = nowTimeStr(); saveChatHistory(); }
+}
 function stampMsg(wrap) {
   const row = wrap.parentElement;
   let t = row ? row.querySelector(".msg-time") : null;
@@ -266,12 +299,19 @@ function stampMsg(wrap) {
   t.textContent = nowTimeStr();
   return t;
 }
-function addMsg(role, text, meta="") {
+function addMsg(role, text, meta="", opts={}) {
   const row = document.createElement("div");
   row.className = "msg-row " + role;
   const wrap = document.createElement("div");
   wrap.className = "msg " + role;
   wrap.textContent = text;
+  const mid = opts.id || ("m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7));
+  wrap.dataset.mid = mid;
+  const timeStr = opts.time || nowTimeStr();
+  if (!opts.noSave) {
+    chatHistory.push({id: mid, role, text: maskSecrets(text).slice(0, 8000), meta: meta || "", time: timeStr});
+    saveChatHistory();
+  }
   if (meta) {
     const md = document.createElement("div");
     md.className = "meta";
@@ -281,7 +321,7 @@ function addMsg(role, text, meta="") {
   if (role === "user") {
     const t = document.createElement("span");
     t.className = "msg-time";
-    t.textContent = nowTimeStr();
+    t.textContent = timeStr;
     row.appendChild(t);
     row.appendChild(wrap);
   } else {
@@ -292,7 +332,7 @@ function addMsg(role, text, meta="") {
     who.textContent = "🌙 루나";
     const t = document.createElement("span");
     t.className = "msg-time";
-    t.textContent = nowTimeStr();
+    t.textContent = timeStr;
     head.appendChild(who);
     head.appendChild(t);
     row.appendChild(head);
@@ -301,6 +341,17 @@ function addMsg(role, text, meta="") {
   chatEl.appendChild(row);
   requestAnimationFrame(() => { chatEl.scrollTop = chatEl.scrollHeight; });
   return wrap;
+}
+
+function restoreChatHistory() {
+  if (!chatHistory.length) return false;
+  chatEl.innerHTML = "";
+  for (const it of chatHistory) {
+    if (!it || (it.role !== "user" && it.role !== "luna")) continue;
+    addMsg(it.role, it.text || "", it.meta || "", {noSave: true, id: it.id, time: it.time});
+  }
+  requestAnimationFrame(() => { chatEl.scrollTop = chatEl.scrollHeight; });
+  return chatEl.children.length > 0;
 }
 
 const IS_PORTAL = location.hostname.endsWith(".github.io");
@@ -383,7 +434,7 @@ async function refreshStatus(forceTunnel=false) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     $("auth").classList.add("hidden");
-    $("verBadge").textContent = d.version || "v18.92";
+    $("verBadge").textContent = d.version || "v18.96";
     $("sDot").className = "dot" + (d.busy ? " busy" : (!d.ollama_ok ? " off" : ""));
     const ht = (typeof d.history_turns === "number") ? ` · 기억 ${d.history_turns}턴` : "";
     $("sText").textContent = (d.busy ? "작업 중" : (d.ollama_ok ? "대기 중" : "Ollama 꺼짐"))
@@ -542,6 +593,7 @@ async function sendMessage(raw, isVoice=false) {
     const st = await r.json();
     if (!st.ok) throw new Error(st.error || "실행 시작 실패");
     activeJobId = st.job_id;
+    try { localStorage.setItem(ACTIVE_JOB_KEY, JSON.stringify({job_id: st.job_id, pending_id: pending.dataset.mid, started_at: startedAt, text})); } catch (_) {}
     let shownConfirmKey = "";
     let netErrors = 0;
 
@@ -577,12 +629,14 @@ async function sendMessage(raw, isVoice=false) {
         if (shownConfirmKey !== j.confirm_text) {
           shownConfirmKey = j.confirm_text;
           awaitingConfirm = true;
+          try { const aj = JSON.parse(localStorage.getItem(ACTIVE_JOB_KEY) || "{}"); aj.awaiting_confirm = true; localStorage.setItem(ACTIVE_JOB_KEY, JSON.stringify(aj)); } catch (_) {}
           sendBtn.disabled = false;
           addMsg("luna", `[안전 확인] ${j.confirm_text}\n실행할까요? 채팅창에 y 또는 n을 입력해 주세요.`);
           $("sText").textContent = "y / n 대기 중";
         }
       }
       if (j.done) {
+        try { localStorage.removeItem(ACTIVE_JOB_KEY); } catch (_) {}
         pendingGotLog = true;
         clearInterval(elapsedTimer);
         awaitingConfirm = false;
@@ -595,6 +649,7 @@ async function sendMessage(raw, isVoice=false) {
           md.textContent = `${tl}${j.elapsed}초`;
           stampMsg(pending);
           pending.appendChild(md);
+          updateSavedMsg(pending.dataset.mid, j.answer, md.textContent);
           // 목소리 먼저 즉시 재생, 스샷은 뒤에서 비동기로 붙여 답장 지연 제거!
           playTts(j.answer);
           if (j.shot_id || j.shot_pending) {
@@ -603,19 +658,79 @@ async function sendMessage(raw, isVoice=false) {
         } else {
           pending.textContent = "⚠️ " + (j.error || "오류가 발생했어요.");
           stampMsg(pending);
+          updateSavedMsg(pending.dataset.mid, pending.textContent, "");
         }
         requestAnimationFrame(() => { chatEl.scrollTop = chatEl.scrollHeight; });
         break;
       }
     }
   } catch (e) {
+    try { localStorage.removeItem(ACTIVE_JOB_KEY); } catch (_) {}
     pending.textContent = "⚠️ " + (e.name === "AbortError" ? "응답 시간 초과 — 다시 보내 주세요!" : e.message);
+    updateSavedMsg(pending.dataset.mid, pending.textContent, "");
   } finally {
     clearInterval(elapsedTimer);
     busy = false;
     awaitingConfirm = false;
     activeJobId = null;
     sendBtn.disabled = false;
+    refreshStatus();
+  }
+}
+
+async function resumeActiveJob() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(ACTIVE_JOB_KEY) || "null"); } catch (_) {}
+  if (!saved || !saved.job_id || busy) return;
+  if (Date.now() - (saved.started_at || 0) > 30 * 60 * 1000) {
+    try { localStorage.removeItem(ACTIVE_JOB_KEY); } catch (_) {}
+    if (saved.pending_id) updateSavedMsg(saved.pending_id, "⚠️ 이전 작업 결과를 확인하지 못했어요. 다시 명령해 주세요.", "");
+    restoreChatHistory();
+    return;
+  }
+  let pending = chatEl.querySelector('[data-mid="' + saved.pending_id + '"]');
+  if (!pending) pending = addMsg("luna", "이전 작업을 이어서 확인 중이에요...");
+  busy = true; sendBtn.disabled = true; activeJobId = saved.job_id;
+  if (saved.awaiting_confirm) { awaitingConfirm = true; sendBtn.disabled = false; }
+  $("sDot").className = "dot busy"; $("sText").textContent = "이전 작업 확인 중...";
+  try {
+    while (true) {
+      await new Promise(res => setTimeout(res, 650));
+      const jr = await api("/luna/job?id=" + encodeURIComponent(saved.job_id), {timeoutMs: 10000});
+      if (!jr.ok) throw new Error("응답 확인 실패 (" + jr.status + ")");
+      const j = await jr.json();
+      if (j.log) { logText.textContent = j.log; logText.scrollTop = logText.scrollHeight; }
+      if (j.awaiting_confirm && j.confirm_text) {
+        awaitingConfirm = true; sendBtn.disabled = false;
+        const confirmText = `[안전 확인] ${j.confirm_text}\n실행할까요? 채팅창에 y 또는 n을 입력해 주세요.`;
+        if (!chatHistory.length || chatHistory[chatHistory.length - 1].text !== confirmText) addMsg("luna", confirmText);
+        $("sText").textContent = "y / n 대기 중";
+      }
+      if (j.done) {
+        try { localStorage.removeItem(ACTIVE_JOB_KEY); } catch (_) {}
+        if (j.ok) {
+          pending.textContent = j.answer;
+          const md = document.createElement("div"); md.className = "meta";
+          const tl = (j.tools && j.tools.length) ? `도구: ${j.tools.join(", ")} · ` : "";
+          md.textContent = `${tl}${j.elapsed}초`;
+          stampMsg(pending); pending.appendChild(md);
+          updateSavedMsg(pending.dataset.mid, j.answer, md.textContent);
+          if (j.shot_id || j.shot_pending) attachShotWhenReady(pending, saved.job_id, j.shot_id, j.shot_pending);
+        } else {
+          pending.textContent = "⚠️ " + (j.error || "오류가 발생했어요.");
+          stampMsg(pending);
+          updateSavedMsg(pending.dataset.mid, pending.textContent, "");
+        }
+        requestAnimationFrame(() => { chatEl.scrollTop = chatEl.scrollHeight; });
+        break;
+      }
+    }
+  } catch (e) {
+    try { localStorage.removeItem(ACTIVE_JOB_KEY); } catch (_) {}
+    pending.textContent = "⚠️ 이전 작업이 만료됐거나 서버가 재시작돼 결과를 못 받았어요. 다시 명령해 주세요. (" + e.message + ")";
+    updateSavedMsg(pending.dataset.mid, pending.textContent, "");
+  } finally {
+    busy = false; awaitingConfirm = false; activeJobId = null; sendBtn.disabled = false;
     refreshStatus();
   }
 }
@@ -633,9 +748,11 @@ $("keyBtn").onclick = async () => {
       localStorage.setItem(STORAGE_KEY, k);
       $("keyErr").textContent = "";
       $("auth").classList.add("hidden");
-      chatEl.innerHTML = "";
-      addMsg("luna", "안녕하세요 민학님! 웹 음성 콘솔 연결 완료됐어요.\n아래 [🎙 말하기] 누르시면 말로 바로 시킬 수 있어요!");
+      if (!restoreChatHistory()) {
+        addMsg("luna", "안녕하세요 민학님! 웹 음성 콘솔 연결 완료됐어요.\n아래 [🎙 말하기] 누르시면 말로 바로 시킬 수 있어요!");
+      }
       refreshStatus();
+      resumeActiveJob();
     }
   } catch (e) {
     $("keyErr").textContent = e.message;
@@ -665,6 +782,7 @@ $("newChatBtn").onclick = async () => {
       addMsg("luna", "⚠️ " + (d.error || "새 대화 초기화 실패"));
       return;
     }
+    clearChatHistory();
     chatEl.innerHTML = "";
     logText.textContent = "PC·웹 공유 대화 기억을 비웠어요. (0턴)\n";
     addMsg("luna", "🧹 PC 창·웹 공유 기억을 깔끔히 비웠어요! 새 대화를 시작해 주세요.");
@@ -955,13 +1073,19 @@ $("newAppCreateBtn").onclick = async () => {
 };
 
 if (lunaKey) {
-  addMsg("luna", "안녕하세요 민학님! 루나 웹 음성 콘솔이에요.\n[🎙 말하기] 버튼으로 말로 대화하고, [🧩 미니앱]에서 미니앱을 만들고 관리해 보세요!");
+  if (!restoreChatHistory()) {
+    addMsg("luna", "안녕하세요 민학님! 루나 웹 음성 콘솔이에요.\n[🎙 말하기] 버튼으로 말로 대화하고, [🧩 미니앱]에서 미니앱을 만들고 관리해 보세요!");
+  }
   refreshStatus();
   loadApps();
+  resumeActiveJob();
 }
+window.addEventListener("pageshow", () => {
+  if (lunaKey && !chatEl.children.length) restoreChatHistory();
+});
 setInterval(refreshStatus, 10000);
 setInterval(pollAppsSilent, 15000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { refreshStatus(); pollAppsSilent(); } });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { if (lunaKey && !chatEl.children.length) restoreChatHistory(); refreshStatus(); pollAppsSilent(); } });
 </script>
 </body>
 </html>
