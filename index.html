@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0F172A">
 <title>루나 음성 비서</title>
-<!-- Luna unified web console v18.96: single source D:\LocalAI\web_console\index.html.
+<!-- Luna unified web console v18.97: single source D:\LocalAI\web_console\index.html.
      Portal (github.io) discovers PC via tunnel.json; direct /luna uses same origin.
      After editing, run web_console\sync_to_github.py to update the portal copy. -->
 <link rel="manifest" href="/luna/manifest.json">
@@ -121,7 +121,7 @@
 
 <header>
   <div>
-    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.96</span></div>
+    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.97</span></div>
     <div class="status-row"><span class="dot" id="sDot"></span><span id="sText">연결 확인 중...</span></div>
   </div>
   <div class="toggles">
@@ -284,9 +284,14 @@ function clearChatHistory() {
   chatHistory = [];
   try { localStorage.removeItem(HISTORY_KEY); localStorage.removeItem(ACTIVE_JOB_KEY); } catch (_) {}
 }
-function updateSavedMsg(id, text, meta) {
+function updateSavedMsg(id, text, meta, shotId) {
   const it = chatHistory.find(x => x.id === id);
-  if (it) { it.text = maskSecrets(text).slice(0, 8000); if (meta !== undefined) it.meta = meta || ""; it.time = nowTimeStr(); saveChatHistory(); }
+  if (it) { it.text = maskSecrets(text).slice(0, 8000); if (meta !== undefined) it.meta = meta || ""; if (shotId) it.shot_id = shotId; it.time = nowTimeStr(); saveChatHistory(); }
+}
+function saveShotToHistory(id, shotId) {
+  if (!id || !shotId) return;
+  const it = chatHistory.find(x => x.id === id);
+  if (it && it.shot_id !== shotId) { it.shot_id = shotId; saveChatHistory(); }
 }
 function stampMsg(wrap) {
   const row = wrap.parentElement;
@@ -309,7 +314,7 @@ function addMsg(role, text, meta="", opts={}) {
   wrap.dataset.mid = mid;
   const timeStr = opts.time || nowTimeStr();
   if (!opts.noSave) {
-    chatHistory.push({id: mid, role, text: maskSecrets(text).slice(0, 8000), meta: meta || "", time: timeStr});
+    chatHistory.push({id: mid, role, text: maskSecrets(text).slice(0, 8000), meta: meta || "", time: timeStr, shot_id: opts.shotId || ""});
     saveChatHistory();
   }
   if (meta) {
@@ -348,7 +353,8 @@ function restoreChatHistory() {
   chatEl.innerHTML = "";
   for (const it of chatHistory) {
     if (!it || (it.role !== "user" && it.role !== "luna")) continue;
-    addMsg(it.role, it.text || "", it.meta || "", {noSave: true, id: it.id, time: it.time});
+    const wrap = addMsg(it.role, it.text || "", it.meta || "", {noSave: true, id: it.id, time: it.time, shotId: it.shot_id || ""});
+    if (it.shot_id) appendShotImg(wrap, it.shot_id);
   }
   requestAnimationFrame(() => { chatEl.scrollTop = chatEl.scrollHeight; });
   return chatEl.children.length > 0;
@@ -434,7 +440,7 @@ async function refreshStatus(forceTunnel=false) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     $("auth").classList.add("hidden");
-    $("verBadge").textContent = d.version || "v18.96";
+    $("verBadge").textContent = d.version || "v18.97";
     $("sDot").className = "dot" + (d.busy ? " busy" : (!d.ollama_ok ? " off" : ""));
     const ht = (typeof d.history_turns === "number") ? ` · 기억 ${d.history_turns}턴` : "";
     $("sText").textContent = (d.busy ? "작업 중" : (d.ollama_ok ? "대기 중" : "Ollama 꺼짐"))
@@ -495,8 +501,9 @@ async function playTts(text, force=false) {
 
 async function appendShotImg(targetEl, shotId) {
   try {
+    if (targetEl.querySelector("img.shot")) return shotId || "";
     const r = await api("/luna/shot?id=" + encodeURIComponent(shotId || "latest") + "&_=" + Date.now());
-    if (!r.ok) return;
+    if (!r.ok) return "";
     const blob = await r.blob();
     const url = URL.createObjectURL(blob);
     const img = document.createElement("img");
@@ -509,7 +516,8 @@ async function appendShotImg(targetEl, shotId) {
     };
     targetEl.appendChild(img);
     requestAnimationFrame(() => { chatEl.scrollTop = chatEl.scrollHeight; });
-  } catch (_) {}
+    return r.headers.get("X-Shot-Id") || shotId || "";
+  } catch (_) { return ""; }
 }
 
 let activeJobId = null;
@@ -517,6 +525,7 @@ let awaitingConfirm = false;
 
 async function attachShotWhenReady(targetEl, jobId, shotId, shotPending) {
   if (shotId) {
+    saveShotToHistory(targetEl.dataset.mid, shotId);
     await appendShotImg(targetEl, shotId);
     return;
   }
@@ -528,6 +537,7 @@ async function attachShotWhenReady(targetEl, jobId, shotId, shotPending) {
       if (!jr.ok) continue;
       const j = await jr.json();
       if (j.shot_id) {
+        saveShotToHistory(targetEl.dataset.mid, j.shot_id);
         await appendShotImg(targetEl, j.shot_id);
         return;
       }
@@ -793,7 +803,8 @@ $("newChatBtn").onclick = async () => {
 };
 $("snapNowBtn").onclick = async () => {
   const b = addMsg("luna", "현재 PC 화면을 가져왔어요! (눌러서 크게 보기)");
-  await appendShotImg(b, "now");
+  const sid = await appendShotImg(b, "now");
+  if (sid && sid !== "now") saveShotToHistory(b.dataset.mid, sid);
 };
 $("ttsBtn").onclick = () => {
   ttsOn = !ttsOn;
