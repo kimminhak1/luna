@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0F172A">
 <title>루나 음성 비서</title>
-<!-- Luna unified web console v19.15: single source D:\LocalAI\web_console\index.html.
+<!-- Luna unified web console v19.11: single source D:\LocalAI\web_console\index.html.
      Portal (github.io) discovers PC via tunnel.json; direct /luna uses same origin.
      After editing, run web_console\sync_to_github.py to update the portal copy. -->
 <link rel="manifest" href="/luna/manifest.json">
@@ -121,7 +121,7 @@
 
 <header>
   <div>
-    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v19.15</span></div>
+    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v19.11</span></div>
     <div class="status-row"><span class="dot" id="sDot"></span><span id="sText">연결 확인 중...</span></div>
   </div>
   <div class="toggles">
@@ -440,7 +440,7 @@ async function refreshStatus(forceTunnel=false) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     $("auth").classList.add("hidden");
-    $("verBadge").textContent = d.version || "v19.15";
+    $("verBadge").textContent = d.version || "v19.11";
     $("sDot").className = "dot" + (d.busy ? " busy" : (!d.ollama_ok ? " off" : ""));
     const ht = (typeof d.history_turns === "number") ? ` · 기억 ${d.history_turns}턴` : "";
     $("sText").textContent = (d.busy ? "작업 중" : (d.ollama_ok ? "대기 중" : "Ollama 꺼짐"))
@@ -458,7 +458,6 @@ async function playTts(text, force=false) {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({text}),
-      timeoutMs: 60000,
     });
     if (!r.ok) {
       logText.textContent += `[음성 오류] 서버 응답 ${r.status}\n`;
@@ -473,9 +472,7 @@ async function playTts(text, force=false) {
       if (AC) audioCtx = new AC();
     }
     if (audioCtx) {
-      if (audioCtx.state !== "running") await audioCtx.resume().catch(() => {});
-    }
-    if (audioCtx && audioCtx.state === "running") {
+      if (audioCtx.state === "suspended") await audioCtx.resume().catch(() => {});
       if (currentSource) { try { currentSource.stop(); } catch (_) {} currentSource = null; }
       const decoded = await audioCtx.decodeAudioData(arr.slice(0));
       const src = audioCtx.createBufferSource();
@@ -495,8 +492,6 @@ async function playTts(text, force=false) {
     player.src = url;
     player.volume = 1.0;
     await player.play();
-    logText.textContent += `[음성] 루나 목소리 재생 (${Math.round(arr.byteLength/1024)}KB)\n`;
-    logText.scrollTop = logText.scrollHeight;
     player.onended = () => URL.revokeObjectURL(url);
   } catch (e) {
     logText.textContent += `[음성 오류] ${e.message}\n`;
@@ -837,125 +832,48 @@ msgInput.addEventListener("input", () => {
 });
 document.querySelectorAll(".chip[data-q]").forEach(b => b.onclick = () => sendMessage(b.dataset.q));
 
-// Voice Input (MediaRecorder 녹음 -> PC 서버 STT, 브라우저 SpeechRecognition 의존 제거)
-let mediaRec = null, mediaStream = null, recChunks = [], recStopTimer = null, recAnalyser = null, recSilenceTimer = null;
-function setMicBtn(listening) {
-  micBtn.classList.toggle("rec", !!listening);
-  micBtn.textContent = listening ? "🔴 듣는 중" : "🎙 말하기";
-}
-function stopMicTracks() {
-  try { if (mediaStream) mediaStream.getTracks().forEach(t => t.stop()); } catch (_) {}
-  mediaStream = null;
-  if (recStopTimer) { clearTimeout(recStopTimer); recStopTimer = null; }
-  if (recSilenceTimer) { clearInterval(recSilenceTimer); recSilenceTimer = null; }
-}
-async function sendRecording(blob) {
-  setMicBtn(false);
-  try {
-    const r = await api("/luna/stt", {
-      method: "POST",
-      headers: {"Content-Type": blob.type || "audio/webm"},
-      body: blob,
-      timeoutMs: 45000,
-    });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok || !d.ok || !d.text) {
-      addMsg("luna", d.error || "목소리가 잘 안 들렸어요. 다시 눌러서 말씀해 주세요!");
-      return;
-    }
-    msgInput.value = d.text;
-    msgInput.dispatchEvent(new Event("input"));
-    logText.textContent += "[음성] 인식: " + d.text + "\n";
-    await new Promise(r => setTimeout(r, 800));
-    sendMessage(d.text, true);
-  } catch (e) {
-    addMsg("luna", "음성 인식 전송 실패: " + e.message);
-  } finally {
-    recording = false; setMicBtn(false);
-  }
-}
-micBtn.onclick = async () => {
-  unlockAudio();
-  if (recording && mediaRec) { try { mediaRec.stop(); } catch (_) {} return; }
-  if (busy) { addMsg("luna", "지금 작업 중이라 말하기를 시작할 수 없어요. 끝나면 다시 눌러 주세요!"); return; }
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
-    addMsg("luna", "이 브라우저는 마이크 녹음을 지원하지 않아요. 크롬 브라우저에서 열어 주세요!");
-    return;
-  }
-  if (!window.isSecureContext) {
-    addMsg("luna", "보안 연결(HTTPS)이 아니라 마이크를 쓸 수 없어요. 포털 주소로 열어 주세요!");
-    return;
-  }
-  try {
-    mediaStream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true}});
-  } catch (e) {
-    const name = (e && e.name) || "";
-    if (name === "NotAllowedError" || name === "SecurityError")
-      addMsg("luna", "마이크 권한이 막혀 있어요. 주소창 자물쇠 → 권한 → 마이크를 '허용'으로 켜 주세요!");
-    else if (name === "NotFoundError")
-      addMsg("luna", "마이크를 찾지 못했어요. 마이크 연결을 확인해 주세요!");
-    else
-      addMsg("luna", "마이크를 시작하지 못했어요: " + (e.message || name));
-    return;
-  }
-  const mimes = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus", ""];
-  const mime = mimes.find(m => !m || MediaRecorder.isTypeSupported(m)) || "";
-  recChunks = [];
-  try {
-    mediaRec = mime ? new MediaRecorder(mediaStream, {mimeType: mime}) : new MediaRecorder(mediaStream);
-  } catch (e) {
-    stopMicTracks();
-    addMsg("luna", "녹음을 시작하지 못했어요: " + e.message);
-    return;
-  }
-  mediaRec.ondataavailable = ev => { if (ev.data && ev.data.size) recChunks.push(ev.data); };
-  mediaRec.onstop = () => {
-    const blob = new Blob(recChunks, {type: mediaRec.mimeType || mime || "audio/webm"});
-    stopMicTracks();
-    if (blob.size < 1000) {
-      recording = false; setMicBtn(false);
-      addMsg("luna", "녹음이 너무 짧아요. 다시 눌러서 말씀해 주세요!");
-      return;
-    }
-    sendRecording(blob);
+// Voice Input (Web Speech API ko-KR)
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!SR) {
+  micBtn.textContent = "마이크 불가";
+  micBtn.disabled = true;
+} else {
+  micBtn.onclick = () => {
+    if (busy) return;
+    if (recording && rec) { rec.stop(); return; }
+    // 오디오 자동재생 잠금 해제 (무음 WAV 실제 재생)
+    unlockAudio();
+    rec = new SR();
+    rec.lang = "ko-KR";
+    rec.interimResults = true;
+    rec.continuous = false;
+    let finalText = "";
+    recording = true;
+    micBtn.classList.add("rec");
+    micBtn.textContent = "🔴 듣는 중";
+    rec.onresult = ev => {
+      let interim = "";
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const t = ev.results[i][0].transcript;
+        if (ev.results[i].isFinal) finalText += t;
+        else interim += t;
+      }
+      msgInput.value = (finalText + interim).trim();
+    };
+    rec.onerror = ev => {
+      logText.textContent += `[음성 오류] ${ev.error}\n`;
+      if (ev.error === "not-allowed") addMsg("luna", "브라우저 마이크 권한을 '허용'으로 켜 주세요!");
+    };
+    rec.onend = () => {
+      recording = false;
+      micBtn.classList.remove("rec");
+      micBtn.textContent = "🎙 말하기";
+      const spoken = msgInput.value.trim();
+      if (spoken) sendMessage(spoken, true);
+    };
+    try { rec.start(); } catch (e) { recording = false; micBtn.classList.remove("rec"); micBtn.textContent = "🎙 말하기"; }
   };
-  mediaRec.onerror = ev => {
-    stopMicTracks(); recording = false; setMicBtn(false);
-    addMsg("luna", "녹음 오류가 났어요. 다시 눌러 주세요!");
-  };
-  recording = true; setMicBtn(true);
-  msgInput.value = "";
-  logText.textContent += "[음성] 녹음 시작\n";
-  mediaRec.start(250);
-  // 무음 자동 종료: 말한 뒤 1.4초 조용하면 전송, 최대 20초
-  try {
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (AC) {
-      if (!audioCtx) audioCtx = new AC();
-      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
-      const srcNode = audioCtx.createMediaStreamSource(mediaStream);
-      recAnalyser = audioCtx.createAnalyser(); recAnalyser.fftSize = 512;
-      srcNode.connect(recAnalyser);
-      const buf = new Uint8Array(recAnalyser.fftSize);
-      let heard = false, silentSince = 0;
-      recSilenceTimer = setInterval(() => {
-        if (!recording || !mediaRec || mediaRec.state !== "recording") return;
-        recAnalyser.getByteTimeDomainData(buf);
-        let sum = 0;
-        for (let i = 0; i < buf.length; i++) { const v = (buf[i] - 128) / 128; sum += v * v; }
-        const rms = Math.sqrt(sum / buf.length);
-        if (rms > 0.02) { heard = true; silentSince = 0; }
-        else if (heard) {
-          if (!silentSince) silentSince = Date.now();
-          else if (Date.now() - silentSince > 1400) { try { mediaRec.stop(); } catch (_) {} }
-        }
-      }, 120);
-    }
-  } catch (_) {}
-  recStopTimer = setTimeout(() => {
-    if (mediaRec && mediaRec.state === "recording") { try { mediaRec.stop(); } catch (_) {} }
-  }, 20000);
-};
+}
 
 // Init
 // === Mini-App Manager ===
