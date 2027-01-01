@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#0F172A">
 <title>루나 음성 비서</title>
-<!-- Luna unified web console v18.97: single source D:\LocalAI\web_console\index.html.
+<!-- Luna unified web console v19.13: single source D:\LocalAI\web_console\index.html.
      Portal (github.io) discovers PC via tunnel.json; direct /luna uses same origin.
      After editing, run web_console\sync_to_github.py to update the portal copy. -->
 <link rel="manifest" href="/luna/manifest.json">
@@ -121,7 +121,7 @@
 
 <header>
   <div>
-    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v18.97</span></div>
+    <div class="brand">🌙 루나 <span class="badge" id="verBadge">v19.13</span></div>
     <div class="status-row"><span class="dot" id="sDot"></span><span id="sText">연결 확인 중...</span></div>
   </div>
   <div class="toggles">
@@ -440,7 +440,7 @@ async function refreshStatus(forceTunnel=false) {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     $("auth").classList.add("hidden");
-    $("verBadge").textContent = d.version || "v18.97";
+    $("verBadge").textContent = d.version || "v19.13";
     $("sDot").className = "dot" + (d.busy ? " busy" : (!d.ollama_ok ? " off" : ""));
     const ht = (typeof d.history_turns === "number") ? ` · 기억 ${d.history_turns}턴` : "";
     $("sText").textContent = (d.busy ? "작업 중" : (d.ollama_ok ? "대기 중" : "Ollama 꺼짐"))
@@ -458,6 +458,7 @@ async function playTts(text, force=false) {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({text}),
+      timeoutMs: 60000,
     });
     if (!r.ok) {
       logText.textContent += `[음성 오류] 서버 응답 ${r.status}\n`;
@@ -472,7 +473,9 @@ async function playTts(text, force=false) {
       if (AC) audioCtx = new AC();
     }
     if (audioCtx) {
-      if (audioCtx.state === "suspended") await audioCtx.resume().catch(() => {});
+      if (audioCtx.state !== "running") await audioCtx.resume().catch(() => {});
+    }
+    if (audioCtx && audioCtx.state === "running") {
       if (currentSource) { try { currentSource.stop(); } catch (_) {} currentSource = null; }
       const decoded = await audioCtx.decodeAudioData(arr.slice(0));
       const src = audioCtx.createBufferSource();
@@ -492,6 +495,8 @@ async function playTts(text, force=false) {
     player.src = url;
     player.volume = 1.0;
     await player.play();
+    logText.textContent += `[음성] 루나 목소리 재생 (${Math.round(arr.byteLength/1024)}KB)\n`;
+    logText.scrollTop = logText.scrollHeight;
     player.onended = () => URL.revokeObjectURL(url);
   } catch (e) {
     logText.textContent += `[음성 오류] ${e.message}\n`;
@@ -835,11 +840,14 @@ document.querySelectorAll(".chip[data-q]").forEach(b => b.onclick = () => sendMe
 // Voice Input (Web Speech API ko-KR)
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 if (!SR) {
-  micBtn.textContent = "마이크 불가";
-  micBtn.disabled = true;
+  micBtn.onclick = () => {
+    unlockAudio();
+    addMsg("luna", "이 브라우저는 말하기(음성 인식)를 지원하지 않아요. 크롬 브라우저에서 열어 주세요!");
+    logText.textContent += "[음성 오류] SpeechRecognition 미지원 브라우저\n";
+  };
 } else {
   micBtn.onclick = () => {
-    if (busy) return;
+    if (busy) { addMsg("luna", "지금 작업 중이라 말하기를 시작할 수 없어요. 끝나면 다시 눌러 주세요!"); return; }
     if (recording && rec) { rec.stop(); return; }
     // 오디오 자동재생 잠금 해제 (무음 WAV 실제 재생)
     unlockAudio();
@@ -862,7 +870,23 @@ if (!SR) {
     };
     rec.onerror = ev => {
       logText.textContent += `[음성 오류] ${ev.error}\n`;
-      if (ev.error === "not-allowed") addMsg("luna", "브라우저 마이크 권한을 '허용'으로 켜 주세요!");
+      logText.scrollTop = logText.scrollHeight;
+      const msgs = {
+        "not-allowed": "브라우저 마이크 권한을 '허용'으로 켜 주세요!",
+        "service-not-allowed": "음성 인식 서비스가 막혀 있어요. 크롬에서 마이크 권한을 허용해 주세요!",
+        "audio-capture": "마이크를 찾지 못했어요. 마이크 연결과 권한을 확인해 주세요!",
+        "network": "음성 인식 네트워크 오류예요. 인터넷 연결을 확인하고 다시 눌러 주세요!",
+        "no-speech": "말소리가 들리지 않았어요. 다시 눌러서 말씀해 주세요!",
+        "aborted": "말하기가 중단됐어요. 다시 눌러 주세요!",
+      };
+      if (msgs[ev.error]) addMsg("luna", msgs[ev.error]);
+      recording = false;
+      micBtn.classList.remove("rec");
+      micBtn.textContent = "🎙 말하기";
+    };
+    rec.onstart = () => {
+      logText.textContent += "[음성] 듣기 시작\n";
+      logText.scrollTop = logText.scrollHeight;
     };
     rec.onend = () => {
       recording = false;
@@ -871,7 +895,7 @@ if (!SR) {
       const spoken = msgInput.value.trim();
       if (spoken) sendMessage(spoken, true);
     };
-    try { rec.start(); } catch (e) { recording = false; micBtn.classList.remove("rec"); micBtn.textContent = "🎙 말하기"; }
+    try { rec.start(); } catch (e) { recording = false; micBtn.classList.remove("rec"); micBtn.textContent = "🎙 말하기"; addMsg("luna", "말하기를 시작하지 못했어요: " + e.message); }
   };
 }
 
