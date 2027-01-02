@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>루나 웹 푸시 알림 테스트</title>
+<style>
+  body{font-family:sans-serif;background:#0b1220;color:#e2e8f0;margin:0;padding:20px;line-height:1.5}
+  h1{font-size:20px} .card{background:#16213a;border-radius:12px;padding:16px;margin:12px 0}
+  button{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:12px 16px;font-size:16px;margin:4px 4px 4px 0}
+  button.secondary{background:#334155} button:disabled{opacity:.5}
+  input{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;margin:4px 0 10px}
+  label{font-size:13px;color:#94a3b8} #log{white-space:pre-wrap;font-size:13px;color:#a5b4fc;min-height:60px}
+  ol{padding-left:20px} .small{font-size:13px;color:#94a3b8}
+</style>
+</head>
+<body>
+<h1>🔔 루나 웹 푸시 알림 테스트</h1>
+<p class="small">v19.11 본체와 분리된 테스트 전용 페이지입니다. 안드로이드 크롬에서 아래 순서대로 확인하세요.</p>
+<div class="card">
+  <ol>
+    <li>루나 접속 키 입력 (웹 콘솔과 같은 키, 이 기기에만 저장)</li>
+    <li>「알림 허용 + 구독」 누르기</li>
+    <li>「테스트 발송」 눌러 상단 알림 확인</li>
+    <li>브라우저를 백그라운드로 내리고, 화면을 끈 뒤 다시 발송해 수신 확인</li>
+  </ol>
+  <label>루나 접속 키</label>
+  <input id="key" type="password" autocomplete="off" placeholder="웹 콘솔 접속 키">
+  <label>알림 제목</label>
+  <input id="title" value="🌙 루나 테스트 푸시" maxlength="80">
+  <label>알림 본문</label>
+  <input id="body" value="푸시 알림이 정상 동작해요." maxlength="200">
+  <button id="subBtn">🔔 알림 허용 + 구독</button>
+  <button id="sendBtn">📨 테스트 발송</button>
+  <button id="unsubBtn" class="secondary">구독 해제</button>
+</div>
+<div class="card"><div id="log">준비 중…</div></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const logEl = $("log");
+function log(m){ logEl.textContent += "\n" + m; }
+const KEY_STORE = "luna_web_key_v1"; // same storage key as web console (same origin)
+$("key").value = localStorage.getItem(KEY_STORE) || "";
+let apiBase = "";
+async function loadTunnel(){
+  const r = await fetch("../tunnel.json?_=" + Date.now(), {cache:"no-store"});
+  if(!r.ok) throw new Error("PC 주소를 불러오지 못했어요.");
+  const d = await r.json();
+  const u = String((d && d.url) || "").trim().replace(/\/+$/,"");
+  const x = new URL(u);
+  if(x.protocol !== "https:" || !(x.hostname.endsWith(".ts.net") || x.hostname.endsWith(".trycloudflare.com")))
+    throw new Error("유효한 PC 연결 주소가 아직 없어요.");
+  apiBase = u; return u;
+}
+async function api(path, opts){
+  if(!apiBase) await loadTunnel();
+  const key = $("key").value.trim();
+  if(!key) throw new Error("루나 접속 키를 먼저 입력하세요.");
+  localStorage.setItem(KEY_STORE, key);
+  const r = await fetch(apiBase + path, Object.assign({}, opts, {
+    headers: Object.assign({"Content-Type":"application/json","X-Luna-Key":key}, (opts&&opts.headers)||{}),
+    mode:"cors", cache:"no-store"
+  }));
+  const data = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(data.error || ("HTTP " + r.status));
+  return data;
+}
+function b64uToBytes(s){
+  const pad = "=".repeat((4 - s.length % 4) % 4);
+  const raw = atob((s + pad).replace(/-/g,"+").replace(/_/g,"/"));
+  return Uint8Array.from(raw, c => c.charCodeAt(0));
+}
+async function getRegistration(){
+  if(!("serviceWorker" in navigator)) throw new Error("이 브라우저는 서비스워커를 지원하지 않아요.");
+  if(!("PushManager" in window)) throw new Error("이 브라우저는 웹 푸시를 지원하지 않아요. 안드로이드 크롬에서 열어 주세요.");
+  return navigator.serviceWorker.register("./push-test-sw.js", {scope:"./"});
+}
+$("subBtn").onclick = async () => {
+  try{
+    log("알림 권한 요청 중…");
+    const perm = await Notification.requestPermission();
+    log("알림 권한: " + perm);
+    if(perm !== "granted") throw new Error("알림이 허용되지 않았어요. 크롬 사이트 설정에서 알림을 허용해 주세요.");
+    const reg = await getRegistration();
+    await navigator.serviceWorker.ready;
+    const info = await api("/luna/push-test/vapid-public");
+    let sub = await reg.pushManager.getSubscription();
+    if(!sub){
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: b64uToBytes(info.public_key)
+      });
+    }
+    const out = await api("/luna/push-test/subscribe", {method:"POST",
+      body: JSON.stringify({origin: location.origin, subscription: sub.toJSON()})});
+    log("✅ 구독 완료. 서버 구독 수: " + out.subscriptions);
+  }catch(e){ log("❌ " + e.message); }
+};
+$("sendBtn").onclick = async () => {
+  try{
+    const out = await api("/luna/push-test/test", {method:"POST", body: JSON.stringify({
+      title: $("title").value, body: $("body").value,
+      url: location.href, tag: "luna-push-test"
+    })});
+    log("📨 발송 결과: 성공 " + out.sent + " / 실패 " + out.failed + " / 전체 " + out.total);
+    if(out.total === 0) log("구독이 없어요. 먼저 「알림 허용 + 구독」을 눌러 주세요.");
+  }catch(e){ log("❌ " + e.message); }
+};
+$("unsubBtn").onclick = async () => {
+  try{
+    const reg = await getRegistration();
+    const sub = await reg.pushManager.getSubscription();
+    if(sub){
+      await api("/luna/push-test/unsubscribe", {method:"POST",
+        body: JSON.stringify({endpoint: sub.endpoint})});
+      await sub.unsubscribe();
+    }
+    log("구독 해제 완료");
+  }catch(e){ log("❌ " + e.message); }
+};
+(async () => {
+  logEl.textContent = "페이지 준비 완료. 알림 권한 상태: " +
+    (("Notification" in window) ? Notification.permission : "미지원");
+  try{ await loadTunnel(); log("PC 연결 주소 확인 완료"); }
+  catch(e){ log("⚠ " + e.message); }
+})();
+</script>
+</body>
+</html>
