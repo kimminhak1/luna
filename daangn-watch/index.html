@@ -1,21 +1,210 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>🥕 당근 DDR4 감시</title>
-<style>body{font-family:sans-serif;margin:16px;background:#111;color:#eee}a{color:#7cc4ff}.card{background:#1d1d1d;border-radius:12px;padding:12px;margin:10px 0}img{width:96px;height:96px;object-fit:cover;border-radius:8px;float:right}.muted{color:#aaa;font-size:13px}</style></head>
-<body><h2>🥕 당근 DDR4-3200 16GB 감시</h2>
-<p class="muted">삼성 정품 데스크탑 UDIMM · 14만원 이하 · 수원 직거래 + 전국 바로구매 · 1시간 간격<br>
-사진 라벨은 자동 검증하지 않습니다. 매물 사진의 실제 라벨(16GB / PC4-3200)을 직접 확인하세요.</p>
-<div id="st">불러오는 중…</div>
+<title>🥕 당근 매물 감시</title>
+<style>
+*{box-sizing:border-box}body{font-family:-apple-system,'Malgun Gothic',sans-serif;margin:0;background:#f7f8fa;color:#212124}
+header{position:sticky;top:0;background:#fff;border-bottom:1px solid #e9ecef;padding:12px 16px;z-index:5}
+header .row{display:flex;align-items:center;gap:8px;max-width:720px;margin:auto}
+header b{font-size:18px}.muted{color:#868b94;font-size:13px}
+main{max-width:720px;margin:auto;padding:12px 12px 90px}
+button{background:#ff6f0f;color:#fff;border:0;border-radius:10px;padding:9px 14px;font-size:14px;cursor:pointer}
+button.sub{background:#eef0f3;color:#212124}button.danger{background:#fff;color:#e03131;border:1px solid #ffc9c9}
+button:disabled{opacity:.5}
+input,select,textarea{width:100%;padding:10px;border:1px solid #dfe3e8;border-radius:10px;font-size:15px;background:#fff}
+label{font-size:13px;color:#555;display:block;margin:12px 0 4px}
+.card{background:#fff;border-radius:14px;padding:14px;margin:10px 0;box-shadow:0 1px 3px rgba(0,0,0,.05)}
+.feed{display:flex;gap:12px}.feed img{width:92px;height:92px;object-fit:cover;border-radius:10px;background:#eee}
+.feed a{color:inherit;text-decoration:none}.price{font-weight:700;font-size:16px}
+.badge{display:inline-block;background:#fff1e6;color:#ff6f0f;border-radius:6px;padding:2px 7px;font-size:12px;font-weight:600;margin-right:4px}
+.badge.gray{background:#eef0f3;color:#555}.badge.warn{background:#fff3bf;color:#8a6d00}
+nav{position:fixed;bottom:0;left:0;right:0;background:#fff;border-top:1px solid #e9ecef;display:flex;z-index:5}
+nav button{flex:1;background:none;color:#868b94;border-radius:0;padding:13px 0;font-size:14px}
+nav button.on{color:#ff6f0f;font-weight:700}
+.switch{position:relative;width:48px;height:28px;flex:none}.switch input{opacity:0;width:100%;height:100%;position:absolute;margin:0;cursor:pointer;z-index:2}
+.switch i{position:absolute;inset:0;background:#ced4da;border-radius:99px;transition:.2s}
+.switch i:after{content:'';position:absolute;width:22px;height:22px;background:#fff;border-radius:50%;top:3px;left:3px;transition:.2s}
+.switch input:checked+i{background:#ff6f0f}.switch input:checked+i:after{left:23px}
+.flex{display:flex;gap:8px;align-items:center}.grow{flex:1}
+#msg{white-space:pre-wrap}
+@media(prefers-color-scheme:dark){body{background:#111;color:#eee}header,nav,.card{background:#1c1c1e;border-color:#333}
+input,select,textarea{background:#2a2a2c;color:#eee;border-color:#444}button.sub{background:#333;color:#eee}.badge.gray{background:#333;color:#bbb}}
+</style></head><body>
+<header><div class="row"><b>🥕 <span id="regionLabel">동네</span> 매물 감시</b>
+<span class="grow"></span><span class="muted" id="runState">확인 중…</span>
+<button class="sub" id="scanBtn">새로고침</button></div></header>
+<main>
+<div id="keyCard" class="card">
+<label>PC 접속 키 (이 기기에만 저장)</label>
+<div class="flex"><input type="password" id="key" autocomplete="off" placeholder="루나 접속 키"><button id="connectBtn">연결</button></div>
+<p class="muted" id="msg"></p></div>
+
+<section id="tab-home">
+<div id="feed"><p class="muted">키를 입력하고 연결하면 매물 피드가 보입니다.</p></div>
+</section>
+
+<section id="tab-rules" hidden>
+<button id="addBtn" style="width:100%;padding:14px;font-size:16px">+ 알림 추가</button>
+<div id="ruleList"></div>
+<div id="ruleForm" class="card" hidden>
+<b id="formTitle">새 알림 규칙</b>
+<label>이름</label><input id="f_name" placeholder="예: 모니터 감시">
+<label>검색어 (줄마다 1개, 최대 5개)</label><textarea id="f_queries" rows="2" placeholder="예: 동네 모니터 27인치"></textarea>
+<label>지역 (동네)</label><input id="f_region" placeholder="예: 인계동">
+<div class="flex"><div class="grow"><label>최소 가격(원)</label><input id="f_min" type="number" inputmode="numeric"></div>
+<div class="grow"><label>최대 가격(원)</label><input id="f_max" type="number" inputmode="numeric"></div></div>
+<label>포함 필수어 (쉼표 구분)</label><input id="f_required" placeholder="예: 삼성, 27인치">
+<label>제외어 (쉼표 구분)</label><input id="f_exclude" placeholder="예: 고장, 부품용">
+<label>조회 주기</label><select id="f_interval"><option value="1">1시간</option><option value="2">2시간</option><option value="3">3시간</option><option value="6">6시간</option><option value="12">12시간</option><option value="24">24시간</option></select>
+<label>사진 라벨 확인 경고 문구</label><input id="f_warn" placeholder="예: 사진 라벨 확인 필요">
+<label class="flex" style="font-size:15px;color:inherit"><input type="checkbox" id="f_parcel" style="width:auto"> 바로구매만 보기 (끄면 직거래 포함)</label>
+<div class="flex" style="margin-top:14px"><button id="saveBtn" class="grow">저장</button>
+<button id="cancelBtn" class="sub grow">취소</button></div>
+</div>
+</section>
+
+<section id="tab-settings" hidden>
+<div class="card"><b>알림</b><p class="muted">폰 알림 구독은 기존 푸시 테스트 페이지에서 켠 구독을 그대로 씁니다.</p>
+<button id="testPushBtn">테스트 푸시 보내기</button></div>
+<div class="card"><b>규칙 백업 / 복원</b>
+<div class="flex" style="margin-top:10px"><button id="exportBtn" class="sub grow">백업(JSON 복사)</button>
+<button id="importBtn" class="sub grow">복원(JSON 붙여넣기)</button></div>
+<textarea id="backupBox" rows="4" style="margin-top:10px" placeholder="백업 JSON이 여기 표시됩니다"></textarea></div>
+<div class="card"><b>최근 알림 내역</b><div id="history"><p class="muted">불러오는 중…</p></div></div>
+</section>
+</main>
+<nav>
+<button data-tab="home" class="on">🏠 홈</button>
+<button data-tab="rules">🔔 알림 규칙</button>
+<button data-tab="settings">⚙️ 설정</button>
+</nav>
 <script>
-fetch('./status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
- let h='<p class="muted">마지막 실행: '+s.last_run+' · 전체 '+s.total_cards+'건 · 조건 통과 '+s.passing.length+'건'+(s.baseline_run?' · 베이스라인 실행':'')+'</p>';
- if(s.errors&&s.errors.length)h+='<p>오류: '+s.errors.join(', ')+'</p>';
- for(const c of s.passing){
-  h+='<div class="card">'+(c.img?'<img src="'+c.img+'">':'')+
-  '<b>'+c.price.toLocaleString()+'원</b> · '+c.region_dong+(c.parcel?' · 바로구매':' · 수원 직거래')+(c.clock_ok?'':' · 클럭 미확인')+
-  '<br><a href="'+c.url+'">'+c.title+'</a><br><span class="muted">사진 라벨 확인 필요</span></div>';
- }
- if(!s.passing.length)h+='<p>현재 조건 통과 매물이 없습니다.</p>';
- document.getElementById('st').innerHTML=h;
-}).catch(e=>{document.getElementById('st').textContent='상태를 불러오지 못했습니다.'});
+"use strict";
+const $=id=>document.getElementById(id);
+const KEY_STORE="luna_web_key_v1";
+$("key").value=localStorage.getItem(KEY_STORE)||"";
+let apiBase="", rules=[], editingId=null;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function msg(m){$("msg").textContent=m;}
+async function loadTunnel(){
+  const r=await fetch("../tunnel.json?_="+Date.now(),{cache:"no-store"});
+  if(!r.ok)throw new Error("PC 주소를 불러오지 못했어요.");
+  const d=await r.json();const u=String((d&&d.url)||"").trim().replace(/\/+$/,"");
+  const x=new URL(u);
+  if(x.protocol!=="https:"||!(x.hostname.endsWith(".ts.net")||x.hostname.endsWith(".trycloudflare.com")))
+    throw new Error("유효한 PC 연결 주소가 아직 없어요.");
+  apiBase=u;return u;
+}
+async function api(path,opts){
+  if(!apiBase)await loadTunnel();
+  const key=$("key").value.trim();
+  if(!key)throw new Error("PC 접속 키를 먼저 입력하세요.");
+  localStorage.setItem(KEY_STORE,key);
+  const r=await fetch(apiBase+path,Object.assign({},opts,{
+    headers:Object.assign({"Content-Type":"application/json","X-Luna-Key":key},(opts&&opts.headers)||{})}));
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok||d.ok===false)throw new Error(d.error||("요청 실패 "+r.status));
+  return d;
+}
+const post=(p,b)=>api(p,{method:"POST",body:JSON.stringify(b||{})});
+async function refresh(){
+  msg("불러오는 중…");
+  const [st,feed,rl,hist]=await Promise.all([
+    api("/luna/daangn/status"),api("/luna/daangn/feed"),
+    api("/luna/daangn/rules"),api("/luna/daangn/history")]);
+  rules=rl.rules||[];
+  const first=rules.find(r=>r.enabled&&r.region);
+  if(first)$("regionLabel").textContent=first.region;
+  $("runState").textContent=st.last_run?("마지막 조회 "+st.last_run.slice(5,16).replace("T"," ")):"대기 중";
+  renderFeed(feed);renderRules();renderHistory(hist);
+  msg("연결됐어요. 규칙 "+st.rules_enabled+"/"+st.rules_total+"개 켜짐 · 피드 "+st.feed_count+"건");
+}
+function renderFeed(feed){
+  const items=feed.items||[];
+  if(!items.length){$("feed").innerHTML='<div class="card">현재 조건에 맞는 매물이 없습니다.</div>';return;}
+  $("feed").innerHTML=items.map(c=>'<div class="card feed">'+
+    (c.img?'<img src="'+esc(c.img)+'" alt="">':'<img alt="">')+
+    '<div class="grow"><a href="'+esc(c.url)+'" target="_blank" rel="noopener">'+esc(c.title)+'</a>'+
+    '<div class="price">'+Number(c.price||0).toLocaleString()+'원</div>'+
+    '<div class="muted">'+esc(c.region_dong||"")+'</div><div style="margin-top:6px">'+
+    (c.parcel?'<span class="badge">바로구매</span>':'<span class="badge gray">직거래</span>')+
+    '<span class="badge gray">'+esc(c.rule_name||"")+'</span>'+
+    (c.clock_ok===false?'<span class="badge warn">클럭 미확인</span>':'')+
+    (c.label_warning?'<span class="badge warn">'+esc(c.label_warning)+'</span>':'')+
+    '</div></div></div>').join("");
+}
+function renderRules(){
+  $("ruleList").innerHTML=rules.map(r=>'<div class="card"><div class="flex">'+
+    '<div class="grow"><b>'+esc(r.name)+'</b><div class="muted">'+
+    esc((r.queries||[]).join(" · "))+'<br>'+esc(r.region||"지역 무관")+
+    (r.max_price?' · '+Number(r.max_price).toLocaleString()+'원 이하':'')+
+    ' · '+r.interval_hours+'시간 간격'+(r.parcel_only?' · 바로구매만':'')+'</div></div>'+
+    '<label class="switch"><input type="checkbox" data-toggle="'+esc(r.id)+'" '+(r.enabled?"checked":"")+'><i></i></label></div>'+
+    '<div class="flex" style="margin-top:10px"><button class="sub grow" data-edit="'+esc(r.id)+'">수정</button>'+
+    (r.id==="rule-1"?'':'<button class="danger grow" data-del="'+esc(r.id)+'">삭제</button>')+'</div></div>').join("")
+    ||'<div class="card">규칙이 없습니다.</div>';
+  document.querySelectorAll("[data-toggle]").forEach(el=>el.onchange=async()=>{
+    try{await post("/luna/daangn/rules/toggle",{id:el.dataset.toggle,enabled:el.checked});msg("규칙 상태를 바꿨어요.");refresh();}
+    catch(e){msg(e.message);el.checked=!el.checked;}});
+  document.querySelectorAll("[data-edit]").forEach(el=>el.onclick=()=>openForm(rules.find(r=>r.id===el.dataset.edit)));
+  document.querySelectorAll("[data-del]").forEach(el=>el.onclick=async()=>{
+    if(!confirm("이 규칙을 삭제할까요?"))return;
+    try{await post("/luna/daangn/rules/delete",{id:el.dataset.del});msg("규칙을 삭제했어요.");refresh();}
+    catch(e){msg(e.message);}});
+}
+function renderHistory(hist){
+  const items=hist.items||[];
+  $("history").innerHTML=items.length?items.slice(0,20).map(h=>'<p style="margin:8px 0">'+
+    '<span class="muted">'+esc(String(h.at||"").slice(5,16).replace("T"," "))+'</span> '+
+    (h.url?'<a href="'+esc(h.url)+'" target="_blank" rel="noopener">'+esc(h.title||"")+'</a>':esc(h.title||""))+
+    (h.price?' · '+Number(h.price).toLocaleString()+'원':'')+
+    ' <span class="muted">발송 '+((h.result&&h.result.sent)||0)+'건</span></p>').join("")
+    :'<p class="muted">아직 발송 내역이 없습니다.</p>';
+}
+function openForm(r){
+  editingId=r?r.id:null;
+  $("formTitle").textContent=r?"규칙 수정":"새 알림 규칙";
+  $("f_name").value=r?r.name:"";$("f_queries").value=r?(r.queries||[]).join("\n"):"";
+  $("f_region").value=r?(r.region||""):"";$("f_min").value=r?(r.min_price||""):"";
+  $("f_max").value=r?(r.max_price||""):"";
+  $("f_required").value=r?(r.required||[]).join(", "):"";
+  $("f_exclude").value=r?(r.exclude||[]).join(", "):"";
+  $("f_interval").value=String(r?r.interval_hours:1);
+  $("f_warn").value=r?(r.label_warning||""):"";
+  $("f_parcel").checked=!!(r&&r.parcel_only);
+  $("ruleForm").hidden=false;$("ruleForm").scrollIntoView({behavior:"smooth"});
+}
+$("addBtn").onclick=()=>openForm(null);
+$("cancelBtn").onclick=()=>{$("ruleForm").hidden=true;editingId=null;};
+$("saveBtn").onclick=async()=>{
+  const rule={name:$("f_name").value,queries:$("f_queries").value.split("\n"),
+    region:$("f_region").value,min_price:+$("f_min").value||0,max_price:+$("f_max").value||0,
+    required:$("f_required").value,exclude:$("f_exclude").value,
+    interval_hours:+$("f_interval").value,label_warning:$("f_warn").value,
+    parcel_only:$("f_parcel").checked,enabled:true};
+  try{
+    if(editingId)await post("/luna/daangn/rules/update",{id:editingId,rule});
+    else await post("/luna/daangn/rules",{rule});
+    $("ruleForm").hidden=true;editingId=null;msg("규칙을 저장했어요. 첫 조회는 베이스라인이라 알림이 쏟아지지 않습니다.");refresh();
+  }catch(e){msg(e.message);}
+};
+$("connectBtn").onclick=()=>refresh().catch(e=>msg(e.message));
+$("scanBtn").onclick=async()=>{
+  try{await post("/luna/daangn/scan",{});msg("조회를 시작했어요. 잠시 뒤 연결 버튼으로 새로고침하세요.");}
+  catch(e){msg(e.message);}};
+$("testPushBtn").onclick=async()=>{
+  try{const r=await post("/luna/daangn/test-push",{});msg("테스트 푸시 발송: 성공 "+r.sent+" · 실패 "+r.failed);refresh();}
+  catch(e){msg(e.message);}};
+$("exportBtn").onclick=()=>{
+  $("backupBox").value=JSON.stringify({rules},null,1);
+  $("backupBox").select();document.execCommand&&document.execCommand("copy");
+  msg("규칙 백업 JSON을 만들었어요.");};
+$("importBtn").onclick=async()=>{
+  try{const d=JSON.parse($("backupBox").value);
+    await post("/luna/daangn/rules/import",{rules:d.rules||d});
+    msg("규칙을 복원했어요.");refresh();}
+  catch(e){msg("복원 실패: "+e.message);}};
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>{
+  document.querySelectorAll("nav button").forEach(x=>x.classList.toggle("on",x===b));
+  ["home","rules","settings"].forEach(t=>$("tab-"+t).hidden=t!==b.dataset.tab);});
+if($("key").value)refresh().catch(e=>msg(e.message));
 </script></body></html>
