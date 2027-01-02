@@ -1,0 +1,21 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>🥕 당근 DDR4 감시</title>
+<style>body{font-family:sans-serif;margin:16px;background:#111;color:#eee}a{color:#7cc4ff}.card{background:#1d1d1d;border-radius:12px;padding:12px;margin:10px 0}img{width:96px;height:96px;object-fit:cover;border-radius:8px;float:right}.muted{color:#aaa;font-size:13px}</style></head>
+<body><h2>🥕 당근 DDR4-3200 16GB 감시</h2>
+<p class="muted">삼성 정품 데스크탑 UDIMM · 14만원 이하 · 수원 직거래 + 전국 바로구매 · 1시간 간격<br>
+사진 라벨은 자동 검증하지 않습니다. 매물 사진의 실제 라벨(16GB / PC4-3200)을 직접 확인하세요.</p>
+<div id="st">불러오는 중…</div>
+<script>
+fetch('./status.json?t='+Date.now()).then(r=>r.json()).then(s=>{
+ let h='<p class="muted">마지막 실행: '+s.last_run+' · 전체 '+s.total_cards+'건 · 조건 통과 '+s.passing.length+'건'+(s.baseline_run?' · 베이스라인 실행':'')+'</p>';
+ if(s.errors&&s.errors.length)h+='<p>오류: '+s.errors.join(', ')+'</p>';
+ for(const c of s.passing){
+  h+='<div class="card">'+(c.img?'<img src="'+c.img+'">':'')+
+  '<b>'+c.price.toLocaleString()+'원</b> · '+c.region_dong+(c.parcel?' · 바로구매':' · 수원 직거래')+(c.clock_ok?'':' · 클럭 미확인')+
+  '<br><a href="'+c.url+'">'+c.title+'</a><br><span class="muted">사진 라벨 확인 필요</span></div>';
+ }
+ if(!s.passing.length)h+='<p>현재 조건 통과 매물이 없습니다.</p>';
+ document.getElementById('st').innerHTML=h;
+}).catch(e=>{document.getElementById('st').textContent='상태를 불러오지 못했습니다.'});
+</script></body></html>
